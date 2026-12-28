@@ -1,4 +1,4 @@
-from graphrag.domain.entities import EntityNode
+from reality_check.domain.entities import EntityNode
 
 
 class EntityService:

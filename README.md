@@ -1,4 +1,4 @@
-# graphrag
+# reality-check
 
 Production-ready Python 3.15 repository using `uv` and a layered Clean Architecture.
 

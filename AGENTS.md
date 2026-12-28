@@ -1,25 +1,25 @@
 # AGENTS.md
 
-Operational guide for AI coding agents working in the `graphrag` repository.
+Operational guide for AI coding agents working in the `reality-check` repository.
 
 ## Architecture & Boundaries
 
-This repository uses a layered Clean Architecture under `src/graphrag/`:
+This repository uses a layered Clean Architecture under `src/reality_check/`:
 
-- `src/graphrag/domain/` — Pure business logic, entities, value objects, and domain interfaces. No framework, database, network, or I/O imports; dataclasses must be `frozen=True`.
-- `src/graphrag/application/` — Use cases and service orchestration. Depends only on `domain`.
-- `src/graphrag/infrastructure/` — Database adapters, HTTP clients, external integrations. Implements interfaces defined in `domain`/`application`.
-- `src/graphrag/api/` — Entry points (CLI, FastAPI, controllers). Calls `application` services.
+- `src/reality_check/domain/` — Pure business logic, entities, value objects, and domain interfaces. No framework, database, network, or I/O imports; dataclasses must be `frozen=True`.
+- `src/reality_check/application/` — Use cases and service orchestration. Depends only on `domain`.
+- `src/reality_check/infrastructure/` — Database adapters, HTTP clients, external integrations. Implements interfaces defined in `domain`/`application`.
+- `src/reality_check/api/` — Entry points (CLI, FastAPI, controllers). Calls `application` services.
 
 ### Enforced Architecture Rules (`import-linter` + `tests/architecture/`)
 
-1. `graphrag.domain` MUST NOT import from `graphrag.application`, `graphrag.infrastructure`, or `graphrag.api`.
-2. `graphrag.domain` MUST ONLY import from `graphrag.domain` and the pure stdlib allowlist enforced in `tests/architecture/test_architecture.py` (no I/O, DB, HTTP, OS, or third-party frameworks).
-3. `graphrag.application` MUST NOT import from `graphrag.infrastructure` or `graphrag.api`.
-4. `graphrag.api` MUST NOT import directly from `graphrag.infrastructure` (must go through `graphrag.application`).
-5. `graphrag.infrastructure` MUST NOT import from `graphrag.api`.
-6. No cyclic imports are allowed anywhere under `src/graphrag/`.
-7. All dataclasses in `src/graphrag/domain/` must be immutable (`frozen=True`).
+1. `reality_check.domain` MUST NOT import from `reality_check.application`, `reality_check.infrastructure`, or `reality_check.api`.
+2. `reality_check.domain` MUST ONLY import from `reality_check.domain` and the pure stdlib allowlist enforced in `tests/architecture/test_architecture.py` (no I/O, DB, HTTP, OS, or third-party frameworks).
+3. `reality_check.application` MUST NOT import from `reality_check.infrastructure` or `reality_check.api`.
+4. `reality_check.api` MUST NOT import directly from `reality_check.infrastructure` (must go through `reality_check.application`).
+5. `reality_check.infrastructure` MUST NOT import from `reality_check.api`.
+6. No cyclic imports are allowed anywhere under `src/reality_check/`.
+7. All dataclasses in `src/reality_check/domain/` must be immutable (`frozen=True`).
 
 ## Coding Conventions
 
@@ -53,9 +53,9 @@ uv run mutmut run
 
 ## Testing Rules
 
-- Mirror `src/graphrag/` under `tests/unit/` and `tests/integration/`, and maintain structural/purity rules under `tests/architecture/`.
+- Mirror `src/reality_check/` under `tests/unit/` and `tests/integration/`, and maintain structural/purity rules under `tests/architecture/`.
 - Write fast, deterministic unit tests for `domain/` and `application/` without network, filesystem, or database calls.
-- Maintain at least 80% branch coverage across `src/graphrag/` and ensure tests kill mutants under `domain/` and `application/`.
+- Maintain at least 80% branch coverage across `src/reality_check/` and ensure tests kill mutants under `domain/` and `application/`.
 - Do not weaken existing type checks or silence lint/type errors with blanket `# noqa` or `# type: ignore` (specific rule/error codes and justification are required).
 
 ## Do Not Modify Without Asking

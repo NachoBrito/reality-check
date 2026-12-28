@@ -1,7 +1,7 @@
 import pytest
 
-from graphrag.application.entity_service import EntityService
-from graphrag.domain.entities import EntityNode
+from reality_check.application.entity_service import EntityService
+from reality_check.domain.entities import EntityNode
 
 
 def test_register_entity_normalizes_fields() -> None:
@@ -9,17 +9,17 @@ def test_register_entity_normalizes_fields() -> None:
 
     entity = service.register_entity(
         entity_id="  ent-1  ",
-        name="  GraphRAG  ",
+        name="  Reality Check  ",
         entity_type="  system ",
     )
 
-    assert entity == EntityNode(entity_id="ent-1", name="GraphRAG", entity_type="SYSTEM")
+    assert entity == EntityNode(entity_id="ent-1", name="Reality Check", entity_type="SYSTEM")
 
 
 @pytest.mark.parametrize(
     ("entity_id", "name", "expected_error"),
     [
-        ("   ", "GraphRAG", "entity_id must not be empty"),
+        ("   ", "Reality Check", "entity_id must not be empty"),
         ("ent-1", "   ", "name must not be empty"),
     ],
 )

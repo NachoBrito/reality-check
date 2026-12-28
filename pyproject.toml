@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "graphrag"
+name = "reality-check"
 version = "0.1.0"
-description = "Production-ready GraphRAG application."
+description = "Production-ready Reality Check application."
 readme = "README.md"
 requires-python = ">=3.15"
 dependencies = []
@@ -24,7 +24,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/graphrag"]
+packages = ["src/reality_check"]
 
 [tool.ruff]
 line-length = 100
@@ -96,41 +96,41 @@ mypy_path = "src"
 files = ["src", "tests"]
 
 [tool.importlinter]
-root_package = "graphrag"
+root_package = "reality_check"
 
 [[tool.importlinter.contracts]]
 name = "Domain layer is isolated from outer layers"
 type = "forbidden"
-source_modules = ["graphrag.domain"]
+source_modules = ["reality_check.domain"]
 forbidden_modules = [
-    "graphrag.application",
-    "graphrag.infrastructure",
-    "graphrag.api",
+    "reality_check.application",
+    "reality_check.infrastructure",
+    "reality_check.api",
 ]
 
 [[tool.importlinter.contracts]]
 name = "Application layer does not depend on infrastructure or api"
 type = "forbidden"
-source_modules = ["graphrag.application"]
+source_modules = ["reality_check.application"]
 forbidden_modules = [
-    "graphrag.infrastructure",
-    "graphrag.api",
+    "reality_check.infrastructure",
+    "reality_check.api",
 ]
 
 [[tool.importlinter.contracts]]
 name = "API layer must go through application, not infrastructure"
 type = "forbidden"
-source_modules = ["graphrag.api"]
+source_modules = ["reality_check.api"]
 forbidden_modules = [
-    "graphrag.infrastructure",
+    "reality_check.infrastructure",
 ]
 
 [[tool.importlinter.contracts]]
 name = "Infrastructure layer must not depend on api"
 type = "forbidden"
-source_modules = ["graphrag.infrastructure"]
+source_modules = ["reality_check.infrastructure"]
 forbidden_modules = [
-    "graphrag.api",
+    "reality_check.api",
 ]
 
 [tool.vulture]
@@ -146,14 +146,14 @@ ignore-imports = true
 ignore-signatures = true
 
 [tool.mutmut]
-source_paths = ["src/graphrag/domain", "src/graphrag/application"]
+source_paths = ["src/reality_check/domain", "src/reality_check/application"]
 pytest_add_cli_args = ["-o", "addopts="]
 pytest_add_cli_args_test_selection = ["tests/unit"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = [
-    "--cov=graphrag",
+    "--cov=reality_check",
     "--cov-branch",
     "--cov-report=term-missing",
     "--cov-fail-under=80",
@@ -161,7 +161,7 @@ addopts = [
 
 [tool.coverage.run]
 branch = true
-source = ["src/graphrag"]
+source = ["src/reality_check"]
 
 [tool.coverage.report]
 show_missing = true

@@ -1,4 +1,4 @@
-"""ArchUnit-style structural and purity checks for the graphrag package."""
+"""ArchUnit-style structural and purity checks for the reality_check package."""
 
 import ast
 import dataclasses
@@ -7,7 +7,7 @@ import pkgutil
 from pathlib import Path
 
 SRC_ROOT = Path(__file__).resolve().parents[2] / "src"
-PACKAGE_ROOT = SRC_ROOT / "graphrag"
+PACKAGE_ROOT = SRC_ROOT / "reality_check"
 DOMAIN_ROOT = PACKAGE_ROOT / "domain"
 
 ALLOWED_DOMAIN_STDLIB_MODULES: frozenset[str] = frozenset(
@@ -60,7 +60,9 @@ def test_domain_imports_only_pure_stdlib_and_domain() -> None:
 
     for path in _iter_python_files(DOMAIN_ROOT):
         for module_name in sorted(_extract_imported_modules(path)):
-            if module_name == "graphrag.domain" or module_name.startswith("graphrag.domain."):
+            if module_name == "reality_check.domain" or module_name.startswith(
+                "reality_check.domain."
+            ):
                 continue
             top_level = module_name.split(".", maxsplit=1)[0]
             if top_level not in ALLOWED_DOMAIN_STDLIB_MODULES:
@@ -106,7 +108,7 @@ def test_no_cyclic_imports_in_package() -> None:
 def test_domain_dataclasses_are_frozen() -> None:
     unfrozen: list[str] = []
 
-    for module_info in pkgutil.walk_packages([str(DOMAIN_ROOT)], prefix="graphrag.domain."):
+    for module_info in pkgutil.walk_packages([str(DOMAIN_ROOT)], prefix="reality_check.domain."):
         module = importlib.import_module(module_info.name)
         for attr_name, obj in vars(module).items():
             if (
