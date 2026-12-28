@@ -12,6 +12,7 @@ dist/
 venv/
 
 # Tool caches
+.gradle/
 .mypy_cache/
 .pytest_cache/
 .ruff_cache/
