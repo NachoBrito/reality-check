@@ -1,0 +1,168 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "graphrag"
+version = "0.1.0"
+description = "Production-ready GraphRAG application."
+readme = "README.md"
+requires-python = ">=3.15"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "import-linter>=2.1",
+    "mutmut>=3.2",
+    "mypy>=1.15",
+    "pre-commit>=4.0",
+    "pylint>=3.3",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.9",
+    "vulture>=2.14",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/graphrag"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+extend-exclude = [".agents", "mutants"]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "W",
+    "F",
+    "I",
+    "B",
+    "C90",
+    "SIM",
+    "PL",
+    "S",
+    "UP",
+    "RUF",
+    "ANN",
+    "N",
+    "SLF",
+    "T20",
+    "PGH",
+    "DTZ",
+    "TRY",
+    "BLE",
+    "ARG",
+    "RET",
+    "PTH",
+    "PT",
+    "PERF",
+    "TID",
+    "ERA",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "ANN", "PLR2004"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 5
+max-branches = 12
+max-statements = 50
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+strict = true
+warn_unreachable = true
+disallow_untyped_defs = true
+enable_error_code = [
+    "ignore-without-code",
+    "explicit-override",
+    "possibly-undefined",
+    "redundant-expr",
+    "truthy-bool",
+    "truthy-iterable",
+    "unused-awaitable",
+]
+mypy_path = "src"
+files = ["src", "tests"]
+
+[tool.importlinter]
+root_package = "graphrag"
+
+[[tool.importlinter.contracts]]
+name = "Domain layer is isolated from outer layers"
+type = "forbidden"
+source_modules = ["graphrag.domain"]
+forbidden_modules = [
+    "graphrag.application",
+    "graphrag.infrastructure",
+    "graphrag.api",
+]
+
+[[tool.importlinter.contracts]]
+name = "Application layer does not depend on infrastructure or api"
+type = "forbidden"
+source_modules = ["graphrag.application"]
+forbidden_modules = [
+    "graphrag.infrastructure",
+    "graphrag.api",
+]
+
+[[tool.importlinter.contracts]]
+name = "API layer must go through application, not infrastructure"
+type = "forbidden"
+source_modules = ["graphrag.api"]
+forbidden_modules = [
+    "graphrag.infrastructure",
+]
+
+[[tool.importlinter.contracts]]
+name = "Infrastructure layer must not depend on api"
+type = "forbidden"
+source_modules = ["graphrag.infrastructure"]
+forbidden_modules = [
+    "graphrag.api",
+]
+
+[tool.vulture]
+paths = ["src", "tests"]
+min_confidence = 80
+ignore_names = ["test_*"]
+
+[tool.pylint.similarities]
+min-similarity-lines = 6
+ignore-comments = true
+ignore-docstrings = true
+ignore-imports = true
+ignore-signatures = true
+
+[tool.mutmut]
+source_paths = ["src/graphrag/domain", "src/graphrag/application"]
+pytest_add_cli_args = ["-o", "addopts="]
+pytest_add_cli_args_test_selection = ["tests/unit"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = [
+    "--cov=graphrag",
+    "--cov-branch",
+    "--cov-report=term-missing",
+    "--cov-fail-under=80",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["src/graphrag"]
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
