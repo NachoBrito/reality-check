@@ -231,6 +231,21 @@ wheels = [
 ]
 
 [[package]]
+name = "ladybug"
+version = "0.24.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/41/8a/b4d5ad090d03c7f4fb5a7c60a66c73546189611bd51a140f551941808153/ladybug-0.24.1.tar.gz", hash = "sha256:51c380c0f66af429bc877ceac8ee36f35f07935e121af0dd456263995d4f7d2a", size = 11051925, upload-time = "2026-12-23T20:57:57.203Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/ad/39/16a654d5dcce17b8337dc2bf705fbc5fa7c3d778c761c948af043e9d94e5/ladybug-0.24.1-cp315-cp315-macosx_15_0_arm64.whl", hash = "sha256:3587ea329c5c90a37dd3684f788ff3f3e73496d45ff046d51e2ee58952569b8e", size = 6332853, upload-time = "2026-12-23T20:57:43.127Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/a6/6215d2361af50b236060d8d1fddac95a0e9d25b4c8d0a0e7ab761aff7ea3/ladybug-0.24.1-cp315-cp315-macosx_15_0_x86_64.whl", hash = "sha256:6a274950ed4c22a91e9ee28679f9931eb232e382750549e9219395586d9fac4b", size = 6838852, upload-time = "2026-12-23T20:57:45.363Z" },
+    { url = "https://files.pythonhosted.org/packages/d5/89/8a4b829060ba4bee6cbd9d160bf85bafe73923647a8c061ee15299433b6a/ladybug-0.24.1-cp315-cp315-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:a3220b7a8fd1b6b4fae621f6908f18a708ec44d5decb1726a03eb092acc26119", size = 9893355, upload-time = "2026-12-23T20:57:47.112Z" },
+    { url = "https://files.pythonhosted.org/packages/86/bf/c37448f6c09d5af08a850df3e74b35db97169d60488afefca232c2ea37b3/ladybug-0.24.1-cp315-cp315-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7fea7a3b83c25996d4b317008f11ff0988cf6a2584137369ae9b48fe7a6d8921", size = 10992240, upload-time = "2026-12-23T20:57:49.119Z" },
+    { url = "https://files.pythonhosted.org/packages/f2/55/f03ece0ea211738ee641bff67bfc3ee0c54e9d13ea4ad177f208ed0eb659/ladybug-0.24.1-cp315-cp315-musllinux_1_2_aarch64.whl", hash = "sha256:de23dcdb2dc318582d3e7aa1578231e7851fde7fc37288e2cec5f6ff678e371c", size = 10711364, upload-time = "2026-12-23T20:57:51.139Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/be/a5e20356c2aafc78413eb1bc5dfcea819cf6cf6f81efb8ca10fc64110fe8/ladybug-0.24.1-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:9368454c89970e20c6ffe054c788ff35def644bd16257287ea7b51c7b512c570", size = 11834871, upload-time = "2026-12-23T20:57:53.207Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/9e/4b6043ca90ea37ff9bae04fb292dbbf95cea03bf46b1d1c7e9299dca2976/ladybug-0.24.1-cp315-cp315-win_amd64.whl", hash = "sha256:7b87489bdc77e2dce6a656ab09d244255a25491d44cc77e1639bb79c940cad71", size = 6385107, upload-time = "2026-12-23T20:57:55.442Z" },
+]
+
+[[package]]
 name = "libcst"
 version = "1.10.0"
 source = { registry = "https://pypi.org/simple" }
@@ -568,6 +583,10 @@ wheels = [
 name = "reality-check"
 version = "0.1.0"
 source = { editable = "." }
+dependencies = [
+    { name = "ladybug" },
+    { name = "pyyaml" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -579,10 +598,15 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
+    { name = "types-pyyaml" },
     { name = "vulture" },
 ]
 
 [package.metadata]
+requires-dist = [
+    { name = "ladybug", specifier = ">=0.23.1" },
+    { name = "pyyaml", specifier = ">=6.0" },
+]
 
 [package.metadata.requires-dev]
 dev = [
@@ -594,6 +618,7 @@ dev = [
     { name = "pytest", specifier = ">=8.3" },
     { name = "pytest-cov", specifier = ">=6.0" },
     { name = "ruff", specifier = ">=0.9" },
+    { name = "types-pyyaml", specifier = ">=6.0" },
     { name = "vulture", specifier = ">=2.14" },
 ]
 
@@ -691,6 +716,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/c9/85/4a7c68111c057a6498f5bc721ef93b388b420bb31d7020759f18a5f0c2ec/tomlkit-0.15.3.tar.gz", hash = "sha256:b3c3020ec1a4bd469d12e31fb4da938e7f6ba758cdbec3fd9047db63120eaf81", size = 204435, upload-time = "2026-11-24T07:21:10.422Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c3/49/6b0a22e69c844c0b18cb66c206bdd791693d0cf845badc5f84e6448f2192/tomlkit-0.15.3-py3-none-any.whl", hash = "sha256:a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1", size = 55467, upload-time = "2026-11-24T07:21:11.239Z" },
+]
+
+[[package]]
+name = "types-pyyaml"
+version = "6.0.12.20261226"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ce/c7/6e1cda39a53d77b01199ff9d452847e16fe97783fa7ed6ab123803e482ff/types_pyyaml-6.0.12.20261226.tar.gz", hash = "sha256:bc72ae110960900c6538e9c1e734d8a79f322479984ed85a1dbd4e0198da20b1", size = 19596, upload-time = "2026-12-26T07:55:49.888Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/e2/8c/26e67abaa05f50c0c69504cbc78450a9d0ac9421959c62bd2c2fcf206f5f/types_pyyaml-6.0.12.20261226-py3-none-any.whl", hash = "sha256:2d7464f60c2ebd63502e8498f3d5dd04c5eb36b22bf2610855ca9a73ed5809c3", size = 21583, upload-time = "2026-12-26T07:55:49.089Z" },
 ]
 
 [[package]]

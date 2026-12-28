@@ -1,0 +1,58 @@
+{
+  "@context": {
+    "schema": "https://schema.org/",
+    "rdfs": "http://www.w3.org/2000/01/rdf-schema#"
+  },
+  "vocabulary": "Schema.org",
+  "version": "28.1",
+  "@graph": [
+    {
+      "@id": "schema:Thing",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Thing",
+      "rdfs:comment": "The most generic type of item."
+    },
+    {
+      "@id": "schema:Intangible",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Intangible",
+      "rdfs:comment": "A utility class that serves as the umbrella for a number of intangible things.",
+      "rdfs:subClassOf": { "@id": "schema:Thing" }
+    },
+    {
+      "@id": "schema:Product",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Product",
+      "rdfs:comment": "Any offered product or service.",
+      "rdfs:subClassOf": { "@id": "schema:Thing" }
+    },
+    {
+      "@id": "schema:Offer",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Offer",
+      "rdfs:comment": "An offer to transfer rights to an item or provide a service.",
+      "rdfs:subClassOf": { "@id": "schema:Intangible" }
+    },
+    {
+      "@id": "schema:Order",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Order",
+      "rdfs:comment": "An order is a confirmation of a transaction.",
+      "rdfs:subClassOf": { "@id": "schema:Intangible" }
+    },
+    {
+      "@id": "schema:Person",
+      "@type": "rdfs:Class",
+      "rdfs:label": "Person",
+      "rdfs:comment": "A person (customer or buyer).",
+      "rdfs:subClassOf": { "@id": "schema:Thing" }
+    },
+    {
+      "@id": "schema:PaymentMethod",
+      "@type": "rdfs:Class",
+      "rdfs:label": "PaymentMethod",
+      "rdfs:comment": "A payment method used to settle an order.",
+      "rdfs:subClassOf": { "@id": "schema:Intangible" }
+    }
+  ]
+}

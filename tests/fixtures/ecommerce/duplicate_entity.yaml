@@ -1,0 +1,7 @@
+entities:
+  - canonical_name: "Product"
+    bounded_context: "Catalog"
+    description: "First definition"
+  - canonical_name: "Product"
+    bounded_context: "Catalog"
+    description: "Duplicate canonical name"

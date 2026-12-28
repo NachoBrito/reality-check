@@ -8,7 +8,13 @@ version = "0.1.0"
 description = "Production-ready Reality Check application."
 readme = "README.md"
 requires-python = ">=3.15"
-dependencies = []
+dependencies = [
+    "ladybug>=0.23.1",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+reality-check = "reality_check.cli_app:main"
 
 [dependency-groups]
 dev = [
@@ -20,6 +26,7 @@ dev = [
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "ruff>=0.9",
+    "types-PyYAML>=6.0",
     "vulture>=2.14",
 ]
 
@@ -29,7 +36,7 @@ packages = ["src/reality_check"]
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
-extend-exclude = [".agents", "mutants"]
+extend-exclude = [".agents", ".specify", "mutants"]
 
 [tool.ruff.lint]
 select = [

@@ -1,0 +1,145 @@
+schema_version: "1.0"
+entities:
+  - id: "ent_product"
+    canonical_name: "Product"
+    bounded_context: "Catalog"
+    description: "A sellable catalog item with SKU, pricing, and inventory state."
+    standard_concepts:
+      - vocabulary: "Schema.org"
+        concept_id: "schema:Product"
+    attributes:
+      - id: "attr_product_id"
+        name: "product_id"
+        data_type: "uuid"
+        required: true
+        description: "Unique product identifier."
+      - id: "attr_product_sku"
+        name: "sku"
+        data_type: "string"
+        required: true
+        description: "Stock keeping unit code."
+      - id: "attr_product_price"
+        name: "price_cents"
+        data_type: "integer"
+        required: true
+        description: "Unit price in minor currency units."
+
+  - id: "ent_cart"
+    canonical_name: "Cart"
+    bounded_context: "Cart"
+    description: "Temporary shopping container holding line items prior to checkout."
+    attributes:
+      - id: "attr_cart_id"
+        name: "cart_id"
+        data_type: "uuid"
+        required: true
+        description: "Unique cart identifier."
+      - id: "attr_cart_total"
+        name: "subtotal_cents"
+        data_type: "integer"
+        required: true
+        description: "Calculated subtotal in minor currency units."
+
+  - id: "ent_order"
+    canonical_name: "Order"
+    bounded_context: "Orders"
+    description: "Confirmed customer purchase transaction."
+    standard_concepts:
+      - vocabulary: "Schema.org"
+        concept_id: "schema:Order"
+    attributes:
+      - id: "attr_order_id"
+        name: "order_id"
+        data_type: "uuid"
+        required: true
+        description: "Unique order identifier."
+      - id: "attr_order_status"
+        name: "status"
+        data_type: "enum"
+        required: true
+        description: "Lifecycle status of the order."
+
+  - id: "ent_customer"
+    canonical_name: "Customer"
+    bounded_context: "Identity"
+    description: "Registered or guest buyer placing orders."
+    standard_concepts:
+      - vocabulary: "Schema.org"
+        concept_id: "schema:Person"
+    attributes:
+      - id: "attr_customer_id"
+        name: "customer_id"
+        data_type: "uuid"
+        required: true
+        description: "Unique customer identifier."
+      - id: "attr_customer_email"
+        name: "email"
+        data_type: "string"
+        required: true
+        description: "Primary contact email."
+
+  - id: "ent_payment"
+    canonical_name: "Payment"
+    bounded_context: "Payments"
+    description: "Monetary authorization and settlement record for an order."
+    standard_concepts:
+      - vocabulary: "Schema.org"
+        concept_id: "schema:PaymentMethod"
+    attributes:
+      - id: "attr_payment_id"
+        name: "payment_id"
+        data_type: "uuid"
+        required: true
+        description: "Unique payment transaction identifier."
+
+relationships:
+  - source: "Order"
+    target: "Product"
+    relation_type: "CONTAINS"
+    cardinality: "many-to-many"
+  - source: "Order"
+    target: "Customer"
+    relation_type: "PLACED_BY"
+    cardinality: "many-to-one"
+  - source: "Cart"
+    target: "Product"
+    relation_type: "HOLDS"
+    cardinality: "many-to-many"
+  - source: "Order"
+    target: "Payment"
+    relation_type: "SETTLED_BY"
+    cardinality: "one-to-many"
+
+aliases:
+  - term: "item"
+    context: "PRD"
+    source: "ecommerce-glossary-v1"
+    refers_to: "Product"
+    confidence: 0.92
+  - term: "SKU"
+    context: "PRD"
+    source: "ecommerce-glossary-v1"
+    refers_to: "Product"
+    confidence: 0.98
+  - term: "basket"
+    context: "PRD"
+    source: "ecommerce-glossary-v1"
+    refers_to: "Cart"
+    confidence: 0.95
+  - term: "buyer"
+    context: "PRD"
+    source: "ecommerce-glossary-v1"
+    refers_to: "Customer"
+    confidence: 0.96
+
+business_rules:
+  - id: "BR-ORDER-001"
+    description: "An order cannot be cancelled once shipped."
+    severity: "error"
+    applies_to:
+      - "Order"
+  - id: "BR-CART-001"
+    description: "Cart subtotal must be non-negative before checkout."
+    severity: "warning"
+    applies_to:
+      - "Cart"

@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0",
+  "components": [
+    {
+      "component_name": "ProductCard",
+      "library_path": "@acme/ui/catalog/ProductCard",
+      "description": "Displays product SKU, title, and unit price.",
+      "props_schema": {
+        "type": "object",
+        "required": ["productId"],
+        "properties": {
+          "productId": { "type": "string" }
+        }
+      },
+      "renders": ["Product"],
+      "consumes": [
+        { "service": "Commerce Core API", "operation_id": "getProductById" }
+      ]
+    },
+    {
+      "component_name": "CartDrawer",
+      "library_path": "@acme/ui/cart/CartDrawer",
+      "description": "Slide-over drawer summarizing active shopping cart contents.",
+      "props_schema": {
+        "type": "object",
+        "required": ["cartId"],
+        "properties": {
+          "cartId": { "type": "string" }
+        }
+      },
+      "renders": ["Cart"]
+    },
+    {
+      "component_name": "CheckoutForm",
+      "library_path": "@acme/ui/checkout/CheckoutForm",
+      "description": "Captures buyer details and submits a confirmed order.",
+      "props_schema": {
+        "type": "object",
+        "required": ["customerId"],
+        "properties": {
+          "customerId": { "type": "string" }
+        }
+      },
+      "renders": ["Order", "Customer"],
+      "consumes": ["Commerce Core API:createOrder"]
+    },
+    {
+      "component_name": "PromoBanner",
+      "library_path": "@acme/ui/marketing/PromoBanner",
+      "description": "Unmapped promotional banner component.",
+      "props_schema": {
+        "type": "object",
+        "properties": {
+          "headline": { "type": "string" }
+        }
+      }
+    }
+  ]
+}

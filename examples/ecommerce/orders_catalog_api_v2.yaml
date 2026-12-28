@@ -1,0 +1,101 @@
+openapi: "3.1.0"
+info:
+  title: "Commerce Core API"
+  version: "2.0.0"
+  x-owner-team: "commerce-platform"
+  x-service-status: "active"
+servers:
+  - url: "https://api.example-commerce.local/v2"
+paths:
+  /products/{productId}:
+    get:
+      operationId: "getProductById"
+      summary: "Retrieve a catalog product by ID (v2)"
+      description: "Returns canonical product metadata, price, and subtitle."
+      x-domain-reads:
+        - entity: "Product"
+          operation: "get"
+      responses:
+        "200":
+          description: "Product found"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProductResponse"
+  /orders:
+    post:
+      operationId: "createOrder"
+      summary: "Submit a new customer order"
+      description: "Creates an order from a validated cart."
+      x-domain-entity: "Order"
+      x-domain-operation: "create"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+      responses:
+        "201":
+          description: "Order created"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrderResponse"
+  /health:
+    get:
+      operationId: "getHealth"
+      summary: "Service health probe"
+      description: "Unmapped operational endpoint."
+      responses:
+        "200":
+          description: "Healthy"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                required: ["ok"]
+                properties:
+                  ok:
+                    type: "boolean"
+components:
+  schemas:
+    ProductResponse:
+      type: "object"
+      x-domain-entity: "Product"
+      x-domain-coverage: "full"
+      required: ["product_id", "sku", "price_cents"]
+      properties:
+        product_id:
+          type: "string"
+          x-domain-attribute: "product_id"
+        sku:
+          type: "string"
+          x-domain-attribute: "sku"
+        price_cents:
+          type: "integer"
+          x-domain-attribute: "price_cents"
+        subtitle:
+          type: ["string", "null"]
+    CreateOrderRequest:
+      type: "object"
+      x-domain-entity: "Order"
+      x-domain-coverage: "partial"
+      required: ["customer_id"]
+      properties:
+        customer_id:
+          type: "string"
+          x-domain-attribute: "Customer.customer_id"
+    OrderResponse:
+      type: "object"
+      x-domain-entity: "Order"
+      x-domain-coverage: "full"
+      required: ["order_id", "status"]
+      properties:
+        order_id:
+          type: "string"
+          x-domain-attribute: "order_id"
+        status:
+          type: "string"
+          enum: ["pending", "paid", "shipped", "cancelled"]
+          x-domain-attribute: "status"

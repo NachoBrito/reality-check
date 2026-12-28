@@ -1,0 +1,12 @@
+openapi: "3.1.0"
+info:
+  title: "Broken Ref Service"
+  version: "1.0.0"
+paths:
+  /ghosts:
+    get:
+      operationId: "listGhosts"
+      x-domain-entity: "NonExistentEntity"
+      responses:
+        "200":
+          description: "OK"
