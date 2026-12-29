@@ -1,0 +1,78 @@
+# Evoloop configuration for reality-check
+version: 1
+
+project:
+  name: "reality-check"
+  stack: "python"           # Supported values: python or java
+  build_tool: "uv"          # Python uses uv
+  framework: "custom"       # Bounded ReAct agent over OpenAI-compatible HTTP
+  domain: "graph_agent"     # Primary agentic workflow target
+  report_format: "pytest"   # Supported values: pytest, junit-xml, or json
+
+paths:
+  constitution: ".evoloop/memory/constitution.md"
+  dataset: "evals/datasets/graph_agent_flows.yaml"
+  evaluations_dir: "evaluations"
+  harness: "evals/harness.py"
+  fakes: "evals/fakes.py"
+  offline_tests: "tests/test_eval_framework.py"
+  live_tests: "tests/test_agentic_flows.py"
+  system_prompt_file: "src/reality_check/application/agent_service.py"
+  skills_dir: "src/reality_check/skills"
+
+commands:
+  offline_test: "uv run pytest"
+  live_eval: "uv run pytest tests/test_agentic_flows.py --run-live-agent"
+  live_eval_with_judge: "uv run pytest tests/test_agentic_flows.py --run-live-agent --run-judge"
+  format_check: "uv run ruff format --check ."
+  lint: "uv run ruff check ."
+  type_check: "uv run mypy src tests"
+  architecture_check: "uv run lint-imports"
+  dead_code_check: "uv run vulture"
+  duplicate_code_check: "uv run pylint --disable=all --enable=duplicate-code src"
+  security_audit: "uv audit --frozen --preview-features audit-command"
+  mutation_test: "uv run mutmut run"
+
+budgets:
+  max_system_prompt_words: 120
+  default_max_tool_calls: 6
+
+governance:
+  # Paths that automated evolution may edit after passing offline gates
+  mutable_paths:
+    - "src/reality_check/domain/**"
+    - "src/reality_check/application/**"
+    - "src/reality_check/infrastructure/**"
+    - "src/reality_check/api/**"
+    - "src/reality_check/skills/**"
+    - "src/reality_check/wiring.py"
+    - "evals/harness.py"
+    - "evals/fakes.py"
+    - "tests/test_eval_framework.py"
+    - "tests/unit/**"
+    - "tests/integration/**"
+  # Paths that require explicit human approval before any edit
+  protected_paths:
+    - ".evoloop/memory/constitution.md"
+    - ".evoloop/config.yaml"
+    - ".specify/memory/constitution.md"
+    - "AGENTS.md"
+    - "pyproject.toml"
+    - "uv.lock"
+    - ".github/workflows/**"
+    - "tests/architecture/**"
+    - "evals/datasets/**"
+    - "tests/test_agentic_flows.py"
+  # Evaluator paths that require human approval and an offline regression test
+  evaluator_paths:
+    - "evals/evaluators/**"
+
+evolve:
+  execution_mode: "subagent"              # Default mode: subagent or inline
+  max_iterations: 4
+  run_judge: true
+  require_approval_for_scenarios: true
+  require_approval_for_evaluators: true
+  stop_on_unrecovered_regression: true
+  max_file_edits_same_failure: 3
+  targeted_rerun_before_full: true        # Re-run failing cases with -k before the full suite
