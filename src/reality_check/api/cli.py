@@ -44,6 +44,8 @@ class ServeRunOptions:
     host: str = "127.0.0.1"
     port: int = 8000
     provider: ProviderSettings = ProviderSettings()
+    skills_dir: str | None = None
+    mcp_config: str | None = None
 
     def __post_init__(self) -> None:
         if not self.db_path.strip():
@@ -54,6 +56,12 @@ class ServeRunOptions:
             raise ValueError(msg)
         if self.provider.provider_timeout <= 0:
             msg = "--provider-timeout must be positive"
+            raise ValueError(msg)
+        if self.skills_dir is not None and not self.skills_dir.strip():
+            msg = "--skills-dir must not be empty when provided"
+            raise ValueError(msg)
+        if self.mcp_config is not None and not self.mcp_config.strip():
+            msg = "--mcp-config must not be empty when provided"
             raise ValueError(msg)
 
 
@@ -121,6 +129,16 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--db", required=True, help="Path to existing local database (.lbdb).")
     serve.add_argument("--host", default="127.0.0.1", help="HTTP server bind host.")
     serve.add_argument("--port", type=int, default=8000, help="HTTP server bind port.")
+    serve.add_argument(
+        "--skills-dir",
+        default=None,
+        help="Directory of Agent Skills (defaults to built-in package skills/).",
+    )
+    serve.add_argument(
+        "--mcp-config",
+        default=None,
+        help="Optional JSON config file for external Streamable HTTP MCP servers.",
+    )
     _add_shared_provider_args(serve, include_stage2=False)
     return parser
 
@@ -134,6 +152,8 @@ def parse_command_args(argv: Sequence[str]) -> ParsedCliCommand:
             host=str(ns.host),
             port=int(ns.port),
             provider=provider,
+            skills_dir=str(ns.skills_dir) if ns.skills_dir is not None else None,
+            mcp_config=str(ns.mcp_config) if ns.mcp_config is not None else None,
         )
     files: list[ArtifactFileSpec] = []
     files.extend(ArtifactFileSpec(ArtifactKind.STANDARD_VOCAB, p) for p in ns.standard_vocab)

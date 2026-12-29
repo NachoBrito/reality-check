@@ -1,6 +1,6 @@
 """Application layer Protocol ports and typed transfer containers."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol
@@ -10,8 +10,10 @@ from reality_check.domain.assessment import (
     RequirementInput,
     RetrievedGraphContext,
 )
+from reality_check.domain.chat import ChatErrorCode, ChatMessage, ChatToolCall
 from reality_check.domain.edges import CandidateLink, CrossLayerKey, GraphEdge
 from reality_check.domain.enums import ArtifactKind, EdgeType, NodeType
+from reality_check.domain.mcp import McpToolCallResult, McpToolDefinition
 from reality_check.domain.nodes import (
     Attribute,
     DomainEntity,
@@ -32,6 +34,11 @@ from reality_check.domain.report import (
     MutationCounts,
     UnmappedSummary,
     ValidationIssue,
+)
+from reality_check.domain.skills import (
+    AgentSkillDocument,
+    AgentSkillMetadata,
+    SkillResourceContent,
 )
 from reality_check.domain.validation import PendingEdge, PendingNode, ReferenceIndex
 
@@ -119,6 +126,8 @@ class GraphReadRepository(Protocol):
 
     def get_node(self, node_id: str) -> GraphNode | None: ...
 
+    def find_aliases(self, term: str, context: str | None = None) -> tuple[AliasMatch, ...]: ...
+
     def traverse(self, query: TraversalQuery) -> TraversalResult: ...
 
     def load_embeddings(
@@ -191,3 +200,63 @@ class RequirementAssessmentLlmProvider(Protocol):
         requirement: RequirementInput,
         graph_context: RetrievedGraphContext | None,
     ) -> LlmAssessmentDraft: ...
+
+
+class McpServerClient(Protocol):
+    """Uniform read/invoke port for built-in Knowledge Graph and external MCP servers."""
+
+    @property
+    def server_id(self) -> str: ...
+
+    def list_tools(self) -> tuple[McpToolDefinition, ...]: ...
+
+    def call_tool(
+        self,
+        tool_name: str,
+        arguments_json: str,
+        *,
+        call_id: str,
+        timeout_seconds: float,
+    ) -> McpToolCallResult: ...
+
+
+@dataclass(frozen=True, slots=True)
+class ChatModelTurnResult:
+    """One streamed LLM step outcome: accumulated text plus any requested tool calls."""
+
+    text: str
+    tool_calls: tuple[ChatToolCall, ...] = ()
+    finish_reason: str = "stop"
+
+
+class AgentChatError(RuntimeError):
+    """Typed application-layer error raised by chat LLM adapters or agent loop guards."""
+
+    def __init__(self, code: ChatErrorCode, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class AgentChatLlmProvider(Protocol):
+    """Streaming + tool-calling language model port for the agentic chat harness."""
+
+    @property
+    def model_name(self) -> str: ...
+
+    def stream_completion(
+        self,
+        messages: tuple[ChatMessage, ...],
+        tools: tuple[McpToolDefinition, ...],
+        on_text_delta: Callable[[str], None],
+        is_cancelled: Callable[[], bool],
+    ) -> ChatModelTurnResult: ...
+
+
+class SkillRepository(Protocol):
+    """Read-only progressive disclosure port for Agent Skills directories."""
+
+    def list_skills(self) -> tuple[AgentSkillMetadata, ...]: ...
+
+    def load_skill(self, name: str) -> AgentSkillDocument | None: ...
+
+    def read_resource(self, skill_name: str, relative_path: str) -> SkillResourceContent: ...

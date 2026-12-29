@@ -1,0 +1,354 @@
+"""Offline unit tests for deterministic read-only KnowledgeGraphMcpService tools."""
+
+import json
+
+from reality_check.application.mcp_graph_service import (
+    TOOL_GET_NODE,
+    TOOL_GET_OVERVIEW,
+    TOOL_RESOLVE_ALIAS,
+    TOOL_SEARCH_NODES,
+    TOOL_TRAVERSE_NEIGHBORHOOD,
+    InProcessKnowledgeGraphMcpClient,
+    KnowledgeGraphMcpService,
+)
+from reality_check.domain.edges import GraphEdge
+from reality_check.domain.enums import (
+    EdgeType,
+    LifecycleStatus,
+    NodeType,
+    TraversalDirection,
+)
+from reality_check.domain.mcp import (
+    BUILTIN_KG_SERVER_ID,
+    AliasResolveRequest,
+    GraphSearchRequest,
+    NeighborhoodRequest,
+    NodeDetailRequest,
+)
+from reality_check.domain.nodes import DomainEntity, Endpoint, TermAlias
+from tests.unit.application.fakes import FakeEmbeddingProvider, InMemoryKnowledgeGraphRepository
+
+
+def _build_populated_repo() -> InMemoryKnowledgeGraphRepository:
+    repo = InMemoryKnowledgeGraphRepository()
+    cart = DomainEntity(
+        node_id="domain_entity:Cart",
+        entity_id="Cart",
+        canonical_name="Cart",
+        bounded_context="checkout",
+        description="Customer shopping cart holding selected items",
+        embedding=(1.0, 0.0, 0.0),
+        embedding_model="test-embed",
+    )
+    alias = TermAlias(
+        node_id="term_alias:checkout:basket",
+        term="basket",
+        context="checkout",
+        source="glossary",
+    )
+    active_ep = Endpoint(
+        node_id="endpoint:cart-svc:addCartItem",
+        service_name="cart-svc",
+        operation_id="addCartItem",
+        method="POST",
+        path="/carts/{id}/items",
+        summary="Add item to cart",
+        description="Adds a product to the shopping cart",
+        status=LifecycleStatus.ACTIVE,
+        embedding=(0.0, 1.0, 0.0),
+        embedding_model="test-embed",
+    )
+    deprecated_ep = Endpoint(
+        node_id="endpoint:cart-svc:legacyClearCart",
+        service_name="cart-svc",
+        operation_id="legacyClearCart",
+        method="DELETE",
+        path="/legacy/cart",
+        summary="Deprecated cart clear",
+        description="Legacy endpoint clearing cart",
+        status=LifecycleStatus.DEPRECATED,
+    )
+    for node in (cart, alias, active_ep, deprecated_ep):
+        repo.nodes[node.node_id] = node
+
+    refers_edge = GraphEdge(
+        edge_id="edge:refers_to:basket->Cart",
+        edge_type=EdgeType.REFERS_TO,
+        source_id=alias.node_id,
+        target_id=cart.node_id,
+        confidence=0.95,
+    )
+    writes_verified = GraphEdge(
+        edge_id="edge:writes:addCartItem->Cart",
+        edge_type=EdgeType.WRITES,
+        source_id=active_ep.node_id,
+        target_id=cart.node_id,
+        verified=True,
+        operation="write",
+    )
+    writes_inferred = GraphEdge(
+        edge_id="edge:writes:legacyClearCart->Cart",
+        edge_type=EdgeType.WRITES,
+        source_id=deprecated_ep.node_id,
+        target_id=cart.node_id,
+        verified=False,
+        confidence=0.62,
+        operation="delete",
+    )
+    for edge in (refers_edge, writes_verified, writes_inferred):
+        repo.edges[edge.edge_id] = edge
+    return repo
+
+
+def test_list_tools_and_overview_summary_are_deterministic() -> None:
+    repo = _build_populated_repo()
+    service = KnowledgeGraphMcpService(repository=repo)
+    client = InProcessKnowledgeGraphMcpClient(service)
+
+    assert client.server_id == BUILTIN_KG_SERVER_ID
+    tools = client.list_tools()
+    assert [t.raw_name for t in tools] == [
+        TOOL_GET_OVERVIEW,
+        TOOL_SEARCH_NODES,
+        TOOL_RESOLVE_ALIAS,
+        TOOL_GET_NODE,
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+    ]
+
+    first = client.call_tool(TOOL_GET_OVERVIEW, "{}", call_id="c1", timeout_seconds=5.0)
+    second = client.call_tool(TOOL_GET_OVERVIEW, "{}", call_id="c2", timeout_seconds=5.0)
+    assert not first.is_error
+    assert first.content_text == second.content_text
+    parsed = json.loads(first.content_text)
+    assert parsed["summary"]["total_nodes"] == 4
+    assert parsed["summary"]["total_edges"] == 3
+    assert parsed["summary"]["cross_layer_edges"] == {"verified": 1, "unverified": 1}
+
+
+def test_search_nodes_lexical_filters_and_hybrid_embeddings() -> None:
+    repo = _build_populated_repo()
+    service = KnowledgeGraphMcpService(repository=repo)
+
+    res = service.search_nodes(GraphSearchRequest(query="cart", include_deprecated=False))
+    hit_ids = [h.node.id for h in res.hits]
+    assert "domain_entity:Cart" in hit_ids
+    assert "endpoint:cart-svc:legacyClearCart" not in hit_ids
+    assert res.evidence.node_ids == tuple(sorted(hit_ids))
+
+    ep_only = service.search_nodes(
+        GraphSearchRequest(
+            query="cart",
+            node_types=(NodeType.ENDPOINT,),
+            include_deprecated=True,
+        )
+    )
+    assert all(h.node.node_type is NodeType.ENDPOINT for h in ep_only.hits)
+    assert any(h.node.status is LifecycleStatus.DEPRECATED for h in ep_only.hits)
+
+    hybrid_service = KnowledgeGraphMcpService(
+        repository=repo,
+        embedding_provider=FakeEmbeddingProvider(vectors=((1.0, 0.0, 0.0),)),
+    )
+    hybrid = hybrid_service.search_nodes(GraphSearchRequest(query="Cart"))
+    cart_hit = next(h for h in hybrid.hits if h.node.id == "domain_entity:Cart")
+    assert cart_hit.match_source == "hybrid"
+
+    failing_embed = KnowledgeGraphMcpService(
+        repository=repo,
+        embedding_provider=FakeEmbeddingProvider(error=RuntimeError("offline")),
+    )
+    fallback = failing_embed.search_nodes(GraphSearchRequest(query="Cart"))
+    assert fallback.hits[0].match_source == "lexical"
+
+
+def test_resolve_alias_and_get_node_and_traverse_preserve_provenance() -> None:
+    repo = _build_populated_repo()
+    service = KnowledgeGraphMcpService(repository=repo)
+    initial_nodes = dict(repo.nodes)
+    initial_edges = dict(repo.edges)
+
+    alias_res = service.resolve_alias(AliasResolveRequest(term="basket", context="checkout"))
+    assert len(alias_res.matches) == 1
+    assert alias_res.matches[0].entity.canonical_name == "Cart"
+    assert alias_res.evidence.node_ids == ("domain_entity:Cart", "term_alias:checkout:basket")
+
+    detail = service.get_node(NodeDetailRequest(node_id="domain_entity:Cart"))
+    assert detail is not None
+    assert detail.node.has_embedding is True
+    assert "embedding" not in dict(detail.node.properties)
+    assert len(detail.incident_edges) == 3
+    assert any(e.verified is False and e.confidence == 0.62 for e in detail.incident_edges)
+
+    assert service.get_node(NodeDetailRequest(node_id="domain_entity:Missing")) is None
+
+    verified_only = service.traverse_neighborhood(
+        NeighborhoodRequest(
+            start_node_ids=("domain_entity:Cart",),
+            direction=TraversalDirection.BOTH,
+            max_hops=1,
+            verified_only=True,
+        )
+    )
+    assert all(e.verified is not False for e in verified_only.edges)
+    assert "endpoint:cart-svc:legacyClearCart" not in verified_only.evidence.node_ids
+
+    assert repo.nodes == initial_nodes
+    assert repo.edges == initial_edges
+
+
+def test_call_tool_validation_errors_return_is_error_true() -> None:
+    repo = _build_populated_repo()
+    service = KnowledgeGraphMcpService(repository=repo)
+
+    bad_json = service.call_tool(TOOL_SEARCH_NODES, "{not json", call_id="c1")
+    assert bad_json.is_error
+    bad_args = service.call_tool(TOOL_GET_OVERVIEW, '{"extra": 1}', call_id="c2")
+    assert bad_args.is_error
+    missing_node = service.call_tool(
+        TOOL_GET_NODE,
+        '{"node_id": "domain_entity:Nope"}',
+        call_id="c3",
+    )
+    assert missing_node.is_error
+    assert "not found" in missing_node.content_text
+    bad_dir = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        '{"start_node_ids": ["domain_entity:Cart"], "direction": "sideways"}',
+        call_id="c4",
+    )
+    assert bad_dir.is_error
+    unknown = service.call_tool("kg_unknown", "{}", call_id="c5")
+    assert unknown.is_error
+
+
+def test_call_tool_json_payloads_and_parameter_validation_for_all_tools() -> None:
+    repo = _build_populated_repo()
+    service = KnowledgeGraphMcpService(repository=repo)
+
+    # 1. kg_search_nodes full JSON output + filters + validation errors
+    search_res = service.call_tool(
+        TOOL_SEARCH_NODES,
+        json.dumps(
+            {
+                "query": "Cart",
+                "node_types": ["DomainEntity", "Endpoint"],
+                "include_deprecated": True,
+                "limit": 5,
+            }
+        ),
+        call_id="s1",
+    )
+    assert not search_res.is_error
+    search_data = json.loads(search_res.content_text)
+    assert search_data["total_candidates"] >= 1
+    assert search_data["evidence"]["node_ids"] == sorted(search_data["evidence"]["node_ids"])
+    first_hit = search_data["hits"][0]
+    assert first_hit["match_source"] == "lexical"
+    assert first_hit["score"] > 0
+    assert first_hit["node"]["id"] == "domain_entity:Cart"
+    assert first_hit["node"]["node_type"] == "DomainEntity"
+    assert first_hit["node"]["plane"] == "domain"
+    assert first_hit["node"]["label"] == "Cart"
+    assert first_hit["node"]["has_embedding"] is True
+    assert first_hit["node"]["status"] is None
+    assert first_hit["node"]["properties"]["canonical_name"] == "Cart"
+
+    # 2. kg_resolve_alias full JSON output
+    alias_res = service.call_tool(
+        TOOL_RESOLVE_ALIAS,
+        json.dumps({"term": "basket", "context": "checkout"}),
+        call_id="a1",
+    )
+    assert not alias_res.is_error
+    alias_data = json.loads(alias_res.content_text)
+    assert len(alias_data["matches"]) == 1
+    assert alias_data["matches"][0]["alias"]["id"] == "term_alias:checkout:basket"
+    assert alias_data["matches"][0]["entity"]["id"] == "domain_entity:Cart"
+    assert alias_data["matches"][0]["confidence"] == 0.95
+    assert alias_data["evidence"]["node_ids"] == [
+        "domain_entity:Cart",
+        "term_alias:checkout:basket",
+    ]
+
+    # 3. kg_get_node full JSON output including incident_edges and neighbor_nodes
+    node_res = service.call_tool(
+        TOOL_GET_NODE,
+        json.dumps({"node_id": "domain_entity:Cart"}),
+        call_id="n1",
+    )
+    assert not node_res.is_error
+    node_data = json.loads(node_res.content_text)
+    assert node_data["node"]["id"] == "domain_entity:Cart"
+    assert node_data["truncated"] is False
+    assert len(node_data["incident_edges"]) == 3
+    assert len(node_data["neighbor_nodes"]) == 3
+    inferred_edge = next(
+        e for e in node_data["incident_edges"] if e["id"] == "edge:writes:legacyClearCart->Cart"
+    )
+    assert inferred_edge["edge_type"] == "WRITES"
+    assert inferred_edge["source"] == "endpoint:cart-svc:legacyClearCart"
+    assert inferred_edge["target"] == "domain_entity:Cart"
+    assert inferred_edge["verified"] is False
+    assert inferred_edge["confidence"] == 0.62
+    assert inferred_edge["properties"]["operation"] == "delete"
+
+    # 4. kg_traverse_neighborhood full JSON output with edge_types + direction + filters
+    trav_res = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps(
+            {
+                "start_node_ids": ["domain_entity:Cart"],
+                "edge_types": ["WRITES"],
+                "direction": "incoming",
+                "max_hops": 2,
+                "verified_only": False,
+                "include_deprecated": True,
+            }
+        ),
+        call_id="t1",
+    )
+    assert not trav_res.is_error
+    trav_data = json.loads(trav_res.content_text)
+    assert trav_data["seed_node_ids"] == ["domain_entity:Cart"]
+    assert trav_data["truncated"] is False
+    assert len(trav_data["edges"]) == 2
+    assert len(trav_data["nodes"]) == 3
+    assert trav_data["evidence"]["edge_ids"] == sorted(e["id"] for e in trav_data["edges"])
+
+    # 5. Systematic parameter validation errors across all tools
+    bad_calls = (
+        (TOOL_SEARCH_NODES, "[]"),
+        (TOOL_SEARCH_NODES, '{"query": 123}'),
+        (TOOL_SEARCH_NODES, '{"query": "Cart", "node_types": "Endpoint"}'),
+        (TOOL_SEARCH_NODES, '{"query": "Cart", "node_types": ["NotAType"]}'),
+        (TOOL_SEARCH_NODES, '{"query": "Cart", "include_deprecated": "yes"}'),
+        (TOOL_SEARCH_NODES, '{"query": "Cart", "limit": true}'),
+        (TOOL_SEARCH_NODES, '{"query": "Cart", "extra": 1}'),
+        (TOOL_RESOLVE_ALIAS, '{"term": 123}'),
+        (TOOL_RESOLVE_ALIAS, '{"term": "basket", "context": 5}'),
+        (TOOL_RESOLVE_ALIAS, '{"term": "basket", "extra": 1}'),
+        (TOOL_GET_NODE, '{"node_id": 42}'),
+        (TOOL_GET_NODE, '{"node_id": "x", "extra": 1}'),
+        (TOOL_TRAVERSE_NEIGHBORHOOD, '{"start_node_ids": "not-a-list"}'),
+        (
+            TOOL_TRAVERSE_NEIGHBORHOOD,
+            '{"start_node_ids": ["domain_entity:Cart"], "edge_types": ["BAD"]}',
+        ),
+        (TOOL_TRAVERSE_NEIGHBORHOOD, '{"start_node_ids": ["domain_entity:Cart"], "direction": 1}'),
+        (
+            TOOL_TRAVERSE_NEIGHBORHOOD,
+            '{"start_node_ids": ["domain_entity:Cart"], "max_hops": true}',
+        ),
+        (
+            TOOL_TRAVERSE_NEIGHBORHOOD,
+            '{"start_node_ids": ["domain_entity:Cart"], "verified_only": "no"}',
+        ),
+        (
+            TOOL_TRAVERSE_NEIGHBORHOOD,
+            '{"start_node_ids": ["domain_entity:Cart"], "include_deprecated": "no"}',
+        ),
+        (TOOL_TRAVERSE_NEIGHBORHOOD, '{"start_node_ids": ["domain_entity:Cart"], "extra": 1}'),
+    )
+    for tool_name, raw_args in bad_calls:
+        res = service.call_tool(tool_name, raw_args, call_id="err")
+        assert res.is_error, f"Expected error for {tool_name}({raw_args})"

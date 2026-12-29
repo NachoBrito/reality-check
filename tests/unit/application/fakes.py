@@ -1,9 +1,10 @@
 """Pure in-memory fakes for offline deterministic unit testing of application services."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from reality_check.application.ports import (
     ArtifactSource,
+    ChatModelTurnResult,
     InferredMutationCounts,
     LinkingContext,
     ParseOutcome,
@@ -16,6 +17,7 @@ from reality_check.domain.assessment import (
     RequirementInput,
     RetrievedGraphContext,
 )
+from reality_check.domain.chat import ChatMessage
 from reality_check.domain.edges import CandidateLink, CrossLayerKey, GraphEdge
 from reality_check.domain.enums import (
     CROSS_LAYER_EDGE_TYPES,
@@ -25,6 +27,7 @@ from reality_check.domain.enums import (
     NodeType,
     TraversalDirection,
 )
+from reality_check.domain.mcp import McpToolCallResult, McpToolDefinition
 from reality_check.domain.nodes import (
     Attribute,
     DomainEntity,
@@ -47,6 +50,12 @@ from reality_check.domain.report import (
     DeprecatedEndpointSummary,
     MutationCounts,
     UnmappedSummary,
+)
+from reality_check.domain.skills import (
+    AgentSkillDocument,
+    AgentSkillMetadata,
+    SkillResourceContent,
+    validate_skill_resource_path,
 )
 from reality_check.domain.validation import ReferenceIndex
 
@@ -339,6 +348,7 @@ class InMemoryKnowledgeGraphRepository:
         return self.nodes.get(node_id)
 
     def find_aliases(self, term: str, context: str | None = None) -> tuple[AliasMatch, ...]:
+        self.read_calls += 1
         norm = normalize_term(term)
         matches: list[AliasMatch] = []
         for edge in self.edges.values():
@@ -559,3 +569,121 @@ class FakeAssessmentLlmProvider:
         if self._error is not None:
             raise self._error
         return self._draft
+
+
+class FakeMcpServerClient:
+    """In-memory McpServerClient fake for deterministic unit testing."""
+
+    def __init__(
+        self,
+        server_id: str,
+        tools: tuple[McpToolDefinition, ...] = (),
+        *,
+        handler: Callable[[str, str, str, float], McpToolCallResult] | None = None,
+        list_error: Exception | None = None,
+    ) -> None:
+        self._server_id = server_id
+        self._tools = tools
+        self._handler = handler
+        self._list_error = list_error
+        self.calls: list[tuple[str, str, str, float]] = []
+
+    @property
+    def server_id(self) -> str:
+        return self._server_id
+
+    def list_tools(self) -> tuple[McpToolDefinition, ...]:
+        if self._list_error is not None:
+            raise self._list_error
+        return self._tools
+
+    def call_tool(
+        self,
+        tool_name: str,
+        arguments_json: str,
+        *,
+        call_id: str,
+        timeout_seconds: float,
+    ) -> McpToolCallResult:
+        self.calls.append((tool_name, arguments_json, call_id, timeout_seconds))
+        if self._handler is not None:
+            return self._handler(tool_name, arguments_json, call_id, timeout_seconds)
+        return McpToolCallResult(
+            call_id=call_id,
+            tool_name=tool_name,
+            content_text=f'{{"ok": true, "tool": "{tool_name}"}}',
+        )
+
+
+class FakeAgentChatLlmProvider:
+    """Scripted streaming AgentChatLlmProvider fake for deterministic unit testing."""
+
+    def __init__(
+        self,
+        turns: Sequence[tuple[tuple[str, ...], ChatModelTurnResult]] = (),
+        *,
+        model: str = "fake-chat-llm",
+        error: Exception | None = None,
+    ) -> None:
+        self._turns = list(turns)
+        self._model = model
+        self._error = error
+        self.calls: list[tuple[tuple[ChatMessage, ...], tuple[McpToolDefinition, ...]]] = []
+
+    @property
+    def model_name(self) -> str:
+        return self._model
+
+    def stream_completion(
+        self,
+        messages: tuple[ChatMessage, ...],
+        tools: tuple[McpToolDefinition, ...],
+        on_text_delta: Callable[[str], None],
+        is_cancelled: Callable[[], bool],
+    ) -> ChatModelTurnResult:
+        self.calls.append((messages, tools))
+        if self._error is not None:
+            raise self._error
+        if not self._turns:
+            if not is_cancelled():
+                on_text_delta("Default reply.")
+            return ChatModelTurnResult(text="Default reply.")
+        chunks, result = self._turns.pop(0)
+        for chunk in chunks:
+            if is_cancelled():
+                break
+            on_text_delta(chunk)
+        return result
+
+
+class FakeSkillRepository:
+    """In-memory SkillRepository fake for offline Agent Skills unit tests."""
+
+    def __init__(
+        self,
+        documents: tuple[AgentSkillDocument, ...] = (),
+        resources: dict[tuple[str, str], str] | None = None,
+    ) -> None:
+        self._docs = {doc.metadata.name: doc for doc in documents}
+        self._resources = dict(resources or {})
+
+    def list_skills(self) -> tuple[AgentSkillMetadata, ...]:
+        return tuple(self._docs[name].metadata for name in sorted(self._docs))
+
+    def load_skill(self, name: str) -> AgentSkillDocument | None:
+        return self._docs.get(name)
+
+    def read_resource(self, skill_name: str, relative_path: str) -> SkillResourceContent:
+        if skill_name not in self._docs:
+            msg = f"Unknown skill '{skill_name}'."
+            raise ValueError(msg)
+        normalized = validate_skill_resource_path(relative_path)
+        content = self._resources.get((skill_name, normalized))
+        if content is None:
+            msg = f"Resource '{normalized}' not found in skill '{skill_name}'."
+            raise ValueError(msg)
+        return SkillResourceContent(
+            skill_name=skill_name,
+            relative_path=normalized,
+            content=content,
+        )

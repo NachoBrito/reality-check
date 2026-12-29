@@ -248,7 +248,7 @@ def _extract_technical_node_projection(
     return node.component_name, has_emb, None, props
 
 
-def _project_node(node: GraphNode) -> SnapshotNode:
+def project_node(node: GraphNode) -> SnapshotNode:
     plane = GraphPlane.DOMAIN if node.node_type in DOMAIN_PLANE_NODE_TYPES else GraphPlane.TECHNICAL
     if isinstance(node, (DomainEntity, Attribute, TermAlias, BusinessRule, StandardConcept)):
         label, has_emb, status, props = _extract_domain_node_projection(node)
@@ -265,7 +265,7 @@ def _project_node(node: GraphNode) -> SnapshotNode:
     )
 
 
-def _project_edge(edge: GraphEdge) -> SnapshotEdge:
+def project_edge(edge: GraphEdge) -> SnapshotEdge:
     props: dict[str, str] = {}
     if edge.relation_type:
         props["relation_type"] = edge.relation_type
@@ -293,8 +293,8 @@ def build_knowledge_graph_snapshot(
     edges: tuple[GraphEdge, ...],
 ) -> KnowledgeGraphSnapshot:
     """Build a deterministically sorted, embedding-free knowledge graph snapshot."""
-    snap_nodes = tuple(sorted((_project_node(n) for n in nodes), key=lambda n: n.id))
-    snap_edges = tuple(sorted((_project_edge(e) for e in edges), key=lambda e: e.id))
+    snap_nodes = tuple(sorted((project_node(n) for n in nodes), key=lambda n: n.id))
+    snap_edges = tuple(sorted((project_edge(e) for e in edges), key=lambda e: e.id))
 
     node_counts: dict[NodeType, int] = {}
     domain_count = 0

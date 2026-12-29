@@ -50,19 +50,21 @@ def _run_serve(opts: ServeRunOptions) -> int:
         with create_graph_rag_server_session(opts) as session:
             _LOGGER.info(
                 "event=server_started db_path=%s host=%s port=%d llm_model=%s "
-                "embeddings_enabled=%s",
+                "embeddings_enabled=%s skills_loaded=%d mcp_servers=%d",
                 opts.db_path,
                 opts.host,
                 session.bound_port,
                 opts.provider.llm_model,
                 opts.provider.enable_embeddings,
+                session.skills_loaded,
+                session.mcp_servers,
             )
             try:
                 session.serve_forever()
             except KeyboardInterrupt:
                 return EXIT_SUCCESS
             return EXIT_SUCCESS
-    except ValueError:
+    except ValueError, TypeError:
         _LOGGER.exception("event=server_error error_code=VALIDATION_ERROR")
         return EXIT_VALIDATION_ERROR
     except FileNotFoundError, OSError, RuntimeError:

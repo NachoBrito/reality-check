@@ -1,0 +1,655 @@
+"""Read-only deterministic Knowledge Graph MCP tool service and in-process MCP client."""
+
+import json
+
+from reality_check.application.ports import EmbeddingProvider, GraphReadRepository
+from reality_check.domain.assessment import (
+    MAX_CONTEXT_EDGES,
+    MAX_CONTEXT_NODES,
+    GraphEvidence,
+)
+from reality_check.domain.enums import (
+    EdgeType,
+    LifecycleStatus,
+    NodeType,
+    TraversalDirection,
+)
+from reality_check.domain.mcp import (
+    BUILTIN_KG_SERVER_ID,
+    DEFAULT_MCP_SEARCH_LIMIT,
+    MAX_MCP_NODE_NEIGHBORS,
+    MAX_MCP_SEARCH_LIMIT,
+    MAX_MCP_TRAVERSAL_HOPS,
+    MAX_MCP_TRAVERSAL_SEEDS,
+    AliasResolveRequest,
+    AliasResolveResult,
+    GraphSearchHit,
+    GraphSearchRequest,
+    GraphSearchResult,
+    McpToolCallResult,
+    McpToolDefinition,
+    NeighborhoodRequest,
+    NeighborhoodResult,
+    NodeDetailRequest,
+    NodeDetailResult,
+)
+from reality_check.domain.nodes import Endpoint, GraphNode, Service
+from reality_check.domain.query import TraversalQuery
+from reality_check.domain.retrieval import bound_subgraph, rank_lexical_query
+from reality_check.domain.snapshot import (
+    GraphSnapshotSummary,
+    SnapshotEdge,
+    SnapshotNode,
+    build_knowledge_graph_snapshot,
+    project_edge,
+    project_node,
+)
+from reality_check.domain.validation import rank_embeddings
+
+TOOL_GET_OVERVIEW = "kg_get_overview"
+TOOL_SEARCH_NODES = "kg_search_nodes"
+TOOL_RESOLVE_ALIAS = "kg_resolve_alias"
+TOOL_GET_NODE = "kg_get_node"
+TOOL_TRAVERSE_NEIGHBORHOOD = "kg_traverse_neighborhood"
+
+_VECTOR_MIN_SCORE = 0.25
+
+_TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
+    (
+        TOOL_GET_OVERVIEW,
+        (
+            "Return high-level summary counts of the knowledge graph (total nodes/edges, "
+            "counts by node type, edge type, semantic plane, and verified vs. unverified "
+            "cross-layer edges)."
+        ),
+        {"type": "object", "properties": {}, "additionalProperties": False},
+    ),
+    (
+        TOOL_SEARCH_NODES,
+        (
+            "Search knowledge graph nodes across domain and technical planes using "
+            "deterministic lexical/alias matching (and vector similarity when configured)."
+        ),
+        {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "minLength": 1, "maxLength": 500},
+                "node_types": {"type": "array", "items": {"type": "string"}},
+                "include_deprecated": {"type": "boolean", "default": True},
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": MAX_MCP_SEARCH_LIMIT,
+                    "default": DEFAULT_MCP_SEARCH_LIMIT,
+                },
+            },
+            "required": ["query"],
+            "additionalProperties": False,
+        },
+    ),
+    (
+        TOOL_RESOLVE_ALIAS,
+        "Resolve an informal business term or alias to canonical DomainEntity definitions.",
+        {
+            "type": "object",
+            "properties": {
+                "term": {"type": "string", "minLength": 1, "maxLength": 200},
+                "context": {"type": "string"},
+            },
+            "required": ["term"],
+            "additionalProperties": False,
+        },
+    ),
+    (
+        TOOL_GET_NODE,
+        (
+            "Retrieve full embedding-free properties of a specific node by ID along with its "
+            "bounded immediate 1-hop incident edges and neighbor summaries."
+        ),
+        {
+            "type": "object",
+            "properties": {"node_id": {"type": "string", "minLength": 1}},
+            "required": ["node_id"],
+            "additionalProperties": False,
+        },
+    ),
+    (
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        (
+            "Perform bounded multi-hop graph traversal from one or more seed node IDs, "
+            "returning nodes, directed edges with verified/confidence provenance, truncation "
+            "flag, and sorted evidence IDs."
+        ),
+        {
+            "type": "object",
+            "properties": {
+                "start_node_ids": {
+                    "type": "array",
+                    "items": {"type": "string", "minLength": 1},
+                    "minItems": 1,
+                    "maxItems": MAX_MCP_TRAVERSAL_SEEDS,
+                },
+                "edge_types": {"type": "array", "items": {"type": "string"}},
+                "direction": {
+                    "type": "string",
+                    "enum": ["outgoing", "incoming", "both"],
+                    "default": "both",
+                },
+                "max_hops": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": MAX_MCP_TRAVERSAL_HOPS,
+                    "default": 1,
+                },
+                "verified_only": {"type": "boolean", "default": False},
+                "include_deprecated": {"type": "boolean", "default": True},
+            },
+            "required": ["start_node_ids"],
+            "additionalProperties": False,
+        },
+    ),
+)
+
+KNOWN_KG_TOOL_NAMES: frozenset[str] = frozenset(name for name, _, _ in _TOOL_SCHEMAS)
+
+
+def _is_deprecated(node: GraphNode) -> bool:
+    return isinstance(node, (Service, Endpoint)) and node.status is LifecycleStatus.DEPRECATED
+
+
+def encode_snapshot_node(node: SnapshotNode) -> dict[str, object]:
+    encoded_props: dict[str, object] = {
+        key: list(val) if isinstance(val, tuple) else val for key, val in node.properties
+    }
+    return {
+        "id": node.id,
+        "node_type": node.node_type.value,
+        "plane": node.plane.value,
+        "label": node.label,
+        "has_embedding": node.has_embedding,
+        "status": node.status.value if node.status is not None else None,
+        "properties": encoded_props,
+    }
+
+
+def encode_snapshot_edge(edge: SnapshotEdge) -> dict[str, object]:
+    return {
+        "id": edge.id,
+        "edge_type": edge.edge_type.value,
+        "source": edge.source,
+        "target": edge.target,
+        "verified": edge.verified,
+        "confidence": edge.confidence,
+        "properties": dict(edge.properties),
+    }
+
+
+def _encode_evidence(evidence: GraphEvidence) -> dict[str, object]:
+    return {"node_ids": list(evidence.node_ids), "edge_ids": list(evidence.edge_ids)}
+
+
+def _parse_json_object(arguments_json: str) -> dict[str, object]:
+    try:
+        decoded: object = json.loads(arguments_json) if arguments_json.strip() else {}
+    except json.JSONDecodeError as exc:
+        msg = f"Tool arguments must be valid JSON: {exc}"
+        raise ValueError(msg) from exc
+    if not isinstance(decoded, dict):
+        msg = "Tool arguments must be a JSON object."
+        raise TypeError(msg)
+    return {str(k): v for k, v in decoded.items()}
+
+
+def _reject_unknown_keys(args: dict[str, object], allowed: frozenset[str]) -> None:
+    extra = sorted(set(args) - allowed)
+    if extra:
+        msg = f"Unexpected arguments: {', '.join(extra)}"
+        raise ValueError(msg)
+
+
+def _parse_string_list(raw: object, field_name: str) -> tuple[str, ...]:
+    if not isinstance(raw, list) or not all(isinstance(item, str) for item in raw):
+        msg = f"Field '{field_name}' must be an array of strings."
+        raise ValueError(msg)
+    return tuple(item.strip() for item in raw)
+
+
+def _parse_node_types(raw: object) -> tuple[NodeType, ...]:
+    if raw is None:
+        return ()
+    names = _parse_string_list(raw, "node_types")
+    try:
+        return tuple(NodeType(name) for name in names)
+    except ValueError as exc:
+        msg = f"Invalid node_types value: {exc}"
+        raise ValueError(msg) from exc
+
+
+def _parse_edge_types(raw: object) -> tuple[EdgeType, ...]:
+    if raw is None:
+        return ()
+    names = _parse_string_list(raw, "edge_types")
+    try:
+        return tuple(EdgeType(name) for name in names)
+    except ValueError as exc:
+        msg = f"Invalid edge_types value: {exc}"
+        raise ValueError(msg) from exc
+
+
+def _parse_bool(raw: object, field_name: str, default: bool) -> bool:
+    if raw is None:
+        return default
+    if not isinstance(raw, bool):
+        msg = f"Field '{field_name}' must be a boolean."
+        raise TypeError(msg)
+    return raw
+
+
+def _parse_int(raw: object, field_name: str, default: int) -> int:
+    if raw is None:
+        return default
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        msg = f"Field '{field_name}' must be an integer."
+        raise TypeError(msg)
+    return raw
+
+
+def _require_str(raw: object, field_name: str) -> str:
+    if not isinstance(raw, str):
+        msg = f"Field '{field_name}' must be a string."
+        raise TypeError(msg)
+    return raw
+
+
+class KnowledgeGraphMcpService:
+    """Deterministic read-only Knowledge Graph MCP tool catalog and executor."""
+
+    def __init__(
+        self,
+        repository: GraphReadRepository,
+        embedding_provider: EmbeddingProvider | None = None,
+    ) -> None:
+        self._repository = repository
+        self._embedder = embedding_provider
+
+    def list_tools(self) -> tuple[McpToolDefinition, ...]:
+        return tuple(
+            McpToolDefinition(
+                server_id=BUILTIN_KG_SERVER_ID,
+                raw_name=name,
+                qualified_name=name,
+                description=description,
+                input_schema_json=json.dumps(schema, sort_keys=True),
+            )
+            for name, description, schema in _TOOL_SCHEMAS
+        )
+
+    def get_overview(self) -> GraphSnapshotSummary:
+        nodes, edges = self._repository.load_all_nodes_and_edges()
+        return build_knowledge_graph_snapshot(nodes, edges).summary
+
+    def search_nodes(self, request: GraphSearchRequest) -> GraphSearchResult:
+        all_nodes, _ = self._repository.load_all_nodes_and_edges()
+        allowed_types = set(request.node_types)
+        filtered = tuple(
+            node
+            for node in all_nodes
+            if (not allowed_types or node.node_type in allowed_types)
+            and (request.include_deprecated or not _is_deprecated(node))
+        )
+        node_map = {node.node_id: node for node in filtered}
+        lexical_ranked = rank_lexical_query(request.query, filtered, max_results=len(filtered))
+        lexical_scores = dict(lexical_ranked)
+        vector_scores = self._vector_scores(request, allowed_types)
+
+        combined: list[tuple[float, str, str]] = []
+        for nid in sorted(set(lexical_scores) | set(vector_scores)):
+            if nid not in node_map:
+                continue
+            lex = lexical_scores.get(nid)
+            vec = vector_scores.get(nid)
+            if lex is not None and vec is not None:
+                combined.append((lex + vec, "hybrid", nid))
+            elif lex is not None:
+                combined.append((lex, "lexical", nid))
+            elif vec is not None:
+                combined.append((vec, "vector", nid))
+
+        combined.sort(key=lambda item: (-item[0], item[2]))
+        top_items = combined[: request.limit]
+        hits = tuple(
+            GraphSearchHit(
+                node=project_node(node_map[nid]),
+                score=round(score, 4),
+                match_source=source,
+            )
+            for score, source, nid in top_items
+        )
+        evidence = GraphEvidence(node_ids=tuple(sorted(hit.node.id for hit in hits)))
+        return GraphSearchResult(hits=hits, evidence=evidence, total_candidates=len(combined))
+
+    def _vector_scores(
+        self,
+        request: GraphSearchRequest,
+        allowed_types: set[NodeType],
+    ) -> dict[str, float]:
+        if self._embedder is None:
+            return {}
+        stored = self._repository.load_embeddings(
+            tuple(sorted(allowed_types, key=lambda nt: nt.value)),
+            include_deprecated=request.include_deprecated,
+        )
+        if not stored:
+            return {}
+        try:
+            vectors = self._embedder.embed_texts((request.query,))
+        except Exception:  # noqa: BLE001 - graceful fallback to deterministic lexical search
+            return {}
+        if not vectors:
+            return {}
+        matches = rank_embeddings(
+            query_vector=vectors[0],
+            stored=stored,
+            top_k=request.limit,
+            min_score=_VECTOR_MIN_SCORE,
+        )
+        return {match.node_id: match.score for match in matches}
+
+    def resolve_alias(self, request: AliasResolveRequest) -> AliasResolveResult:
+        matches = self._repository.find_aliases(request.term.strip(), context=request.context)
+        evidence_ids = sorted(
+            {nid for match in matches for nid in (match.alias.node_id, match.entity.node_id)}
+        )
+        return AliasResolveResult(
+            matches=matches,
+            evidence=GraphEvidence(node_ids=tuple(evidence_ids)),
+        )
+
+    def get_node(self, request: NodeDetailRequest) -> NodeDetailResult | None:
+        target = self._repository.get_node(request.node_id.strip())
+        if target is None:
+            return None
+        traversal = self._repository.traverse(
+            TraversalQuery(
+                start_node_ids=(target.node_id,),
+                direction=TraversalDirection.BOTH,
+                max_hops=1,
+                verified_only=False,
+                include_deprecated=True,
+            )
+        )
+        all_edges = sorted(traversal.edges, key=lambda edge: edge.edge_id)
+        truncated = len(all_edges) > MAX_MCP_NODE_NEIGHBORS
+        kept_edges = tuple(all_edges[:MAX_MCP_NODE_NEIGHBORS])
+        connected_ids = {
+            nid
+            for edge in kept_edges
+            for nid in (edge.source_id, edge.target_id)
+            if nid != target.node_id
+        }
+        node_map = {node.node_id: node for node in traversal.nodes}
+        neighbors = tuple(
+            project_node(node_map[nid]) for nid in sorted(connected_ids) if nid in node_map
+        )
+        evidence_nodes = tuple(sorted({target.node_id, *(n.id for n in neighbors)}))
+        evidence_edges = tuple(sorted(edge.edge_id for edge in kept_edges))
+        return NodeDetailResult(
+            node=project_node(target),
+            incident_edges=tuple(project_edge(edge) for edge in kept_edges),
+            neighbor_nodes=neighbors,
+            evidence=GraphEvidence(node_ids=evidence_nodes, edge_ids=evidence_edges),
+            truncated=truncated,
+        )
+
+    def traverse_neighborhood(self, request: NeighborhoodRequest) -> NeighborhoodResult:
+        traversal = self._repository.traverse(
+            TraversalQuery(
+                start_node_ids=request.start_node_ids,
+                edge_types=request.edge_types,
+                direction=request.direction,
+                max_hops=request.max_hops,
+                verified_only=request.verified_only,
+                include_deprecated=request.include_deprecated,
+            )
+        )
+        bounded = bound_subgraph(
+            seed_ids=request.start_node_ids,
+            nodes=traversal.nodes,
+            edges=traversal.edges,
+            max_nodes=MAX_CONTEXT_NODES,
+            max_edges=MAX_CONTEXT_EDGES,
+        )
+        return NeighborhoodResult(
+            seed_node_ids=bounded.seed_node_ids,
+            nodes=tuple(project_node(node) for node in bounded.nodes),
+            edges=tuple(project_edge(edge) for edge in bounded.edges),
+            evidence=bounded.evidence,
+            truncated=bounded.truncated,
+        )
+
+    def call_tool(
+        self,
+        tool_name: str,
+        arguments_json: str,
+        *,
+        call_id: str,
+    ) -> McpToolCallResult:
+        """Validate JSON arguments and execute one read-only Knowledge Graph MCP tool."""
+        try:
+            args = _parse_json_object(arguments_json)
+            payload, evidence = self._dispatch(tool_name, args)
+        except (ValueError, TypeError) as exc:
+            return McpToolCallResult(
+                call_id=call_id,
+                tool_name=tool_name,
+                content_text=str(exc),
+                is_error=True,
+            )
+        return McpToolCallResult(
+            call_id=call_id,
+            tool_name=tool_name,
+            content_text=json.dumps(payload, sort_keys=False),
+            is_error=False,
+            evidence=evidence,
+        )
+
+    def _dispatch(
+        self,
+        tool_name: str,
+        args: dict[str, object],
+    ) -> tuple[dict[str, object], GraphEvidence]:
+        if tool_name == TOOL_GET_OVERVIEW:
+            return self._exec_get_overview(args)
+        if tool_name == TOOL_SEARCH_NODES:
+            return self._exec_search_nodes(args)
+        if tool_name == TOOL_RESOLVE_ALIAS:
+            return self._exec_resolve_alias(args)
+        if tool_name == TOOL_GET_NODE:
+            return self._exec_get_node(args)
+        if tool_name == TOOL_TRAVERSE_NEIGHBORHOOD:
+            return self._exec_traverse(args)
+        msg = f"Unknown Knowledge Graph MCP tool '{tool_name}'."
+        raise ValueError(msg)
+
+    def _exec_get_overview(
+        self,
+        args: dict[str, object],
+    ) -> tuple[dict[str, object], GraphEvidence]:
+        _reject_unknown_keys(args, frozenset())
+        summary = self.get_overview()
+        evidence = GraphEvidence()
+        return (
+            {
+                "summary": {
+                    "total_nodes": summary.total_nodes,
+                    "total_edges": summary.total_edges,
+                    "nodes_by_type": {nt.value: c for nt, c in summary.nodes_by_type},
+                    "edges_by_type": {et.value: c for et, c in summary.edges_by_type},
+                    "nodes_by_plane": {
+                        "domain": summary.nodes_by_plane.domain,
+                        "technical": summary.nodes_by_plane.technical,
+                    },
+                    "cross_layer_edges": {
+                        "verified": summary.cross_layer_edges.verified,
+                        "unverified": summary.cross_layer_edges.unverified,
+                    },
+                },
+                "evidence": _encode_evidence(evidence),
+            },
+            evidence,
+        )
+
+    def _exec_search_nodes(
+        self,
+        args: dict[str, object],
+    ) -> tuple[dict[str, object], GraphEvidence]:
+        _reject_unknown_keys(
+            args,
+            frozenset({"query", "node_types", "include_deprecated", "limit"}),
+        )
+        raw_query = _require_str(args.get("query"), "query")
+        req = GraphSearchRequest(
+            query=raw_query,
+            node_types=_parse_node_types(args.get("node_types")),
+            include_deprecated=_parse_bool(
+                args.get("include_deprecated"), "include_deprecated", True
+            ),
+            limit=_parse_int(args.get("limit"), "limit", DEFAULT_MCP_SEARCH_LIMIT),
+        )
+        result = self.search_nodes(req)
+        return (
+            {
+                "hits": [
+                    {
+                        "node": encode_snapshot_node(hit.node),
+                        "score": hit.score,
+                        "match_source": hit.match_source,
+                    }
+                    for hit in result.hits
+                ],
+                "total_candidates": result.total_candidates,
+                "evidence": _encode_evidence(result.evidence),
+            },
+            result.evidence,
+        )
+
+    def _exec_resolve_alias(
+        self,
+        args: dict[str, object],
+    ) -> tuple[dict[str, object], GraphEvidence]:
+        _reject_unknown_keys(args, frozenset({"term", "context"}))
+        raw_term = _require_str(args.get("term"), "term")
+        raw_context = args.get("context")
+        if raw_context is not None and not isinstance(raw_context, str):
+            msg = "Field 'context' must be a string."
+            raise TypeError(msg)
+        req = AliasResolveRequest(term=raw_term, context=raw_context)
+        result = self.resolve_alias(req)
+        return (
+            {
+                "matches": [
+                    {
+                        "alias": encode_snapshot_node(project_node(match.alias)),
+                        "entity": encode_snapshot_node(project_node(match.entity)),
+                        "confidence": match.confidence,
+                    }
+                    for match in result.matches
+                ],
+                "evidence": _encode_evidence(result.evidence),
+            },
+            result.evidence,
+        )
+
+    def _exec_get_node(
+        self,
+        args: dict[str, object],
+    ) -> tuple[dict[str, object], GraphEvidence]:
+        _reject_unknown_keys(args, frozenset({"node_id"}))
+        raw_node_id = _require_str(args.get("node_id"), "node_id")
+        req = NodeDetailRequest(node_id=raw_node_id)
+        result = self.get_node(req)
+        if result is None:
+            msg = f"Node '{req.node_id}' not found."
+            raise ValueError(msg)
+        return (
+            {
+                "node": encode_snapshot_node(result.node),
+                "incident_edges": [encode_snapshot_edge(edge) for edge in result.incident_edges],
+                "neighbor_nodes": [encode_snapshot_node(node) for node in result.neighbor_nodes],
+                "truncated": result.truncated,
+                "evidence": _encode_evidence(result.evidence),
+            },
+            result.evidence,
+        )
+
+    def _exec_traverse(
+        self,
+        args: dict[str, object],
+    ) -> tuple[dict[str, object], GraphEvidence]:
+        _reject_unknown_keys(
+            args,
+            frozenset(
+                {
+                    "start_node_ids",
+                    "edge_types",
+                    "direction",
+                    "max_hops",
+                    "verified_only",
+                    "include_deprecated",
+                }
+            ),
+        )
+        raw_starts = _parse_string_list(args.get("start_node_ids"), "start_node_ids")
+        raw_dir = _require_str(args.get("direction", TraversalDirection.BOTH.value), "direction")
+        try:
+            direction = TraversalDirection(raw_dir)
+        except ValueError as exc:
+            msg = f"Invalid direction '{raw_dir}'; expected outgoing, incoming, or both."
+            raise ValueError(msg) from exc
+
+        req = NeighborhoodRequest(
+            start_node_ids=raw_starts,
+            edge_types=_parse_edge_types(args.get("edge_types")),
+            direction=direction,
+            max_hops=_parse_int(args.get("max_hops"), "max_hops", 1),
+            verified_only=_parse_bool(args.get("verified_only"), "verified_only", False),
+            include_deprecated=_parse_bool(
+                args.get("include_deprecated"), "include_deprecated", True
+            ),
+        )
+        result = self.traverse_neighborhood(req)
+        return (
+            {
+                "seed_node_ids": list(result.seed_node_ids),
+                "nodes": [encode_snapshot_node(node) for node in result.nodes],
+                "edges": [encode_snapshot_edge(edge) for edge in result.edges],
+                "truncated": result.truncated,
+                "evidence": _encode_evidence(result.evidence),
+            },
+            result.evidence,
+        )
+
+
+class InProcessKnowledgeGraphMcpClient:
+    """In-process McpServerClient routing chat tool calls directly to KnowledgeGraphMcpService."""
+
+    def __init__(self, service: KnowledgeGraphMcpService) -> None:
+        self._service = service
+
+    @property
+    def server_id(self) -> str:
+        return BUILTIN_KG_SERVER_ID
+
+    def list_tools(self) -> tuple[McpToolDefinition, ...]:
+        return self._service.list_tools()
+
+    def call_tool(
+        self,
+        tool_name: str,
+        arguments_json: str,
+        *,
+        call_id: str,
+        timeout_seconds: float,
+    ) -> McpToolCallResult:
+        _ = timeout_seconds
+        return self._service.call_tool(tool_name, arguments_json, call_id=call_id)

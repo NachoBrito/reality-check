@@ -160,17 +160,16 @@ def _score_node(
     return score, priority
 
 
-def rank_lexical_seeds(
-    requirement: RequirementInput,
+def rank_lexical_query(
+    query_text: str,
     nodes: tuple[GraphNode, ...],
-    max_seeds: int = MAX_RETRIEVAL_SEEDS,
-) -> tuple[str, ...]:
-    """Deterministically rank top matching seed node IDs from a requirement."""
-    if max_seeds <= 0 or not nodes:
+    max_results: int = MAX_RETRIEVAL_SEEDS,
+) -> tuple[tuple[str, float], ...]:
+    """Deterministically rank matching node IDs and scores for a free-text query."""
+    if max_results <= 0 or not nodes or not query_text.strip():
         return ()
-    combined = requirement.combined_text()
-    normalized_req = _normalize_whitespace(combined)
-    req_tokens = extract_search_tokens(combined)
+    normalized_req = _normalize_whitespace(query_text)
+    req_tokens = extract_search_tokens(query_text)
 
     scored: list[tuple[float, int, str]] = []
     for node in nodes:
@@ -179,7 +178,17 @@ def rank_lexical_seeds(
             scored.append((score, priority, node.node_id))
 
     scored.sort(key=lambda item: (-item[0], item[1], item[2]))
-    return tuple(node_id for _, _, node_id in scored[:max_seeds])
+    return tuple((node_id, score) for score, _, node_id in scored[:max_results])
+
+
+def rank_lexical_seeds(
+    requirement: RequirementInput,
+    nodes: tuple[GraphNode, ...],
+    max_seeds: int = MAX_RETRIEVAL_SEEDS,
+) -> tuple[str, ...]:
+    """Deterministically rank top matching seed node IDs from a requirement."""
+    ranked = rank_lexical_query(requirement.combined_text(), nodes, max_results=max_seeds)
+    return tuple(node_id for node_id, _ in ranked)
 
 
 def merge_seed_ids(

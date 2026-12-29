@@ -48,6 +48,10 @@ def test_parse_serve_command_args_and_validation() -> None:
             "localhost",
             "--port",
             "9000",
+            "--skills-dir",
+            "./skills",
+            "--mcp-config",
+            "./mcp.json",
             "--provider-url",
             "http://127.0.0.1:8080",
             "--llm-model",
@@ -61,6 +65,8 @@ def test_parse_serve_command_args_and_validation() -> None:
     assert parsed.db_path == "local.lbdb"
     assert parsed.host == "localhost"
     assert parsed.port == 9000
+    assert parsed.skills_dir == "./skills"
+    assert parsed.mcp_config == "./mcp.json"
     assert parsed.provider.llm_model == "qwen-local"
     assert parsed.provider.enable_embeddings is True
     assert parsed.provider.provider_timeout == 45.0
@@ -75,6 +81,7 @@ def test_serve_switches_between_distinct_local_databases(tmp_path: Path) -> None
         with create_graph_rag_server_session(
             opts, llm_provider=FakeAssessmentLlmProvider()
         ) as session:
+            assert session.skills_loaded >= 1
             thread = threading.Thread(target=session.serve_forever, daemon=True)
             thread.start()
             try:
@@ -131,6 +138,19 @@ def test_serve_cli_fails_fast_on_missing_corrupt_or_invalid_args(
         == EXIT_VALIDATION_ERROR
     )
 
+    # Unsupported stdio MCP config -> exit 2 before bind
+    bad_mcp = tmp_path / "stdio_mcp.json"
+    bad_mcp.write_text('{"mcpServers": {"bad": {"command": "npx"}}}', encoding="utf-8")
+    assert run_app(["serve", "--db", valid_db, "--mcp-config", str(bad_mcp)]) == (
+        EXIT_VALIDATION_ERROR
+    )
+
+    # Missing --skills-dir -> exit 3 before bind
+    assert (
+        run_app(["serve", "--db", valid_db, "--skills-dir", str(tmp_path / "no-skills")])
+        == EXIT_RUNTIME_ERROR
+    )
+
 
 def test_ingest_cli_does_not_import_http_server_or_local_llm(tmp_path: Path) -> None:
     db_path = str(tmp_path / "iso.lbdb")
@@ -143,7 +163,12 @@ def test_ingest_cli_does_not_import_http_server_or_local_llm(tmp_path: Path) -> 
         "assert code == 0, code; "
         "assert 'http.server' not in sys.modules; "
         "assert 'reality_check.api.http_server' not in sys.modules; "
+        "assert 'reality_check.api.websocket' not in sys.modules; "
+        "assert 'reality_check.api.mcp_http' not in sys.modules; "
+        "assert 'reality_check.infrastructure.mcp.http_client' not in sys.modules; "
+        "assert 'reality_check.infrastructure.skills.filesystem_loader' not in sys.modules; "
         "assert 'reality_check.infrastructure.local_llm.assessment_adapter' not in sys.modules; "
+        "assert 'reality_check.infrastructure.local_llm.chat_adapter' not in sys.modules; "
         "assert 'reality_check.infrastructure.local_llm.client' not in sys.modules"
     )
     proc = subprocess.run(  # noqa: S603 - controlled offline python invocation

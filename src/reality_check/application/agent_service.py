@@ -1,0 +1,406 @@
+"""Bounded streaming ReAct agentic chat service over MCP tools."""
+
+import json
+import logging
+import time
+from collections.abc import Callable
+
+from reality_check.application.ports import (
+    AgentChatError,
+    AgentChatLlmProvider,
+    McpServerClient,
+    SkillRepository,
+)
+from reality_check.domain.assessment import GraphEvidence
+from reality_check.domain.chat import (
+    AgentTurnBounds,
+    AgentTurnOutcome,
+    ChatErrorCode,
+    ChatMessage,
+    ChatRole,
+    ChatToolCall,
+    UserChatPrompt,
+    merge_graph_evidence,
+    trim_conversation_history,
+    truncate_tool_output,
+)
+from reality_check.domain.mcp import (
+    McpToolCallResult,
+    McpToolDefinition,
+    resolve_qualified_tool_names,
+)
+from reality_check.domain.skills import format_skills_catalog_prompt
+
+_LOGGER = logging.getLogger("reality_check")
+
+SKILL_SERVER_ID = "agent_skills"
+TOOL_ACTIVATE_SKILL = "activate_skill"
+TOOL_READ_SKILL_RESOURCE = "read_skill_resource"
+_RESERVED_SKILL_TOOLS: frozenset[str] = frozenset({TOOL_ACTIVATE_SKILL, TOOL_READ_SKILL_RESOURCE})
+
+_BASE_SYSTEM_PROMPT = (
+    "You are the Reality Check assistant. Answer questions about the organization's "
+    "domain model, services, API endpoints, data schemas, business rules, and UI "
+    "components strictly grounded in the Knowledge Graph MCP tools. "
+    "Flag deprecated endpoints clearly, distinguish verified facts from inferred links "
+    "(verified=false), and explicitly report when a concept is not found in the graph "
+    "rather than fabricating details."
+)
+
+
+class _TurnTracker:
+    """Mutable per-turn accumulator kept strictly local to one run_turn invocation."""
+
+    def __init__(self, started_at: float) -> None:
+        self.started_at = started_at
+        self.evidence_parts: list[GraphEvidence] = []
+        self.invoked_tools: list[str] = []
+        self.activated_skills: set[str] = set()
+        self.streamed_parts: list[str] = []
+        self.turn_messages: list[ChatMessage] = []
+
+
+def _build_skill_tool_definitions() -> tuple[McpToolDefinition, ...]:
+    activate_schema = json.dumps(
+        {
+            "type": "object",
+            "properties": {"name": {"type": "string", "minLength": 1, "maxLength": 64}},
+            "required": ["name"],
+            "additionalProperties": False,
+        },
+        sort_keys=True,
+    )
+    read_schema = json.dumps(
+        {
+            "type": "object",
+            "properties": {
+                "skill_name": {"type": "string", "minLength": 1, "maxLength": 64},
+                "relative_path": {"type": "string", "minLength": 1, "maxLength": 256},
+            },
+            "required": ["skill_name", "relative_path"],
+            "additionalProperties": False,
+        },
+        sort_keys=True,
+    )
+    return (
+        McpToolDefinition(
+            server_id=SKILL_SERVER_ID,
+            raw_name=TOOL_ACTIVATE_SKILL,
+            qualified_name=TOOL_ACTIVATE_SKILL,
+            description=(
+                "Load the full Markdown instructions and list of read-only bundled resources "
+                "for an available Agent Skill."
+            ),
+            input_schema_json=activate_schema,
+        ),
+        McpToolDefinition(
+            server_id=SKILL_SERVER_ID,
+            raw_name=TOOL_READ_SKILL_RESOURCE,
+            qualified_name=TOOL_READ_SKILL_RESOURCE,
+            description=(
+                "Read a bundled text file under a skill's references/ or assets/ directory."
+            ),
+            input_schema_json=read_schema,
+        ),
+    )
+
+
+class AgentChatService:
+    """Bounded streaming agent loop routing tool calls across MCP servers and Agent Skills."""
+
+    def __init__(
+        self,
+        llm_provider: AgentChatLlmProvider,
+        mcp_clients: tuple[McpServerClient, ...],
+        skill_repository: SkillRepository | None = None,
+        bounds: AgentTurnBounds | None = None,
+    ) -> None:
+        self._llm = llm_provider
+        self._mcp_clients = mcp_clients
+        self._skills = skill_repository
+        self._bounds = bounds or AgentTurnBounds()
+        self._tools, self._tool_routes = self._build_tool_registry()
+
+    @property
+    def bounds(self) -> AgentTurnBounds:
+        return self._bounds
+
+    @property
+    def registered_tools(self) -> tuple[McpToolDefinition, ...]:
+        return self._tools
+
+    def _build_tool_registry(
+        self,
+    ) -> tuple[tuple[McpToolDefinition, ...], dict[str, tuple[McpServerClient, str]]]:
+        raw_tools: list[McpToolDefinition] = []
+        clients_by_id: dict[str, McpServerClient] = {}
+        for client in self._mcp_clients:
+            clients_by_id[client.server_id] = client
+            try:
+                raw_tools.extend(client.list_tools())
+            except Exception as exc:  # noqa: BLE001 - isolate failing external MCP server
+                _LOGGER.warning(
+                    "event=mcp_server_error server_id=%s stage=list_tools error=%s",
+                    client.server_id,
+                    exc,
+                )
+
+        has_skills = self._skills is not None and bool(self._skills.list_skills())
+        reserved = _RESERVED_SKILL_TOOLS if has_skills else frozenset()
+        resolved = resolve_qualified_tool_names(tuple(raw_tools), reserved_names=reserved)
+        routes = {
+            tool.qualified_name: (clients_by_id[tool.server_id], tool.raw_name) for tool in resolved
+        }
+        all_tools = (*resolved, *_build_skill_tool_definitions()) if has_skills else resolved
+        return all_tools, routes
+
+    def _build_system_message(self) -> ChatMessage:
+        prompt = _BASE_SYSTEM_PROMPT
+        if self._skills is not None:
+            catalog = format_skills_catalog_prompt(self._skills.list_skills())
+            if catalog:
+                prompt = f"{prompt}\n\n{catalog}"
+        return ChatMessage(role=ChatRole.SYSTEM, content=prompt)
+
+    def _dispatch_skill_payload(
+        self,
+        call: ChatToolCall,
+        decoded: dict[str, object],
+        tracker: _TurnTracker,
+    ) -> dict[str, object]:
+        assert self._skills is not None  # noqa: S101 - verified by caller
+        if call.tool_name == TOOL_ACTIVATE_SKILL:
+            raw_name = decoded.get("name")
+            if not isinstance(raw_name, str) or not raw_name.strip():
+                msg = "Field 'name' must be a non-empty string."
+                raise TypeError(msg)
+            doc = self._skills.load_skill(raw_name.strip())
+            if doc is None:
+                msg = f"Unknown skill '{raw_name.strip()}'."
+                raise ValueError(msg)
+            tracker.activated_skills.add(doc.metadata.name)
+            return {
+                "name": doc.metadata.name,
+                "description": doc.metadata.description,
+                "instructions": doc.instructions,
+                "available_resources": list(doc.available_resources),
+            }
+        skill_name = decoded.get("skill_name")
+        rel_path = decoded.get("relative_path")
+        if not isinstance(skill_name, str) or not isinstance(rel_path, str):
+            msg = "Fields 'skill_name' and 'relative_path' must be strings."
+            raise TypeError(msg)
+        res = self._skills.read_resource(skill_name.strip(), rel_path.strip())
+        return {
+            "skill_name": res.skill_name,
+            "relative_path": res.relative_path,
+            "content": res.content,
+        }
+
+    @staticmethod
+    def _decode_json_object(arguments_json: str) -> dict[str, object]:
+        decoded: object = json.loads(arguments_json) if arguments_json.strip() else {}
+        if not isinstance(decoded, dict):
+            msg = "Tool arguments must be a JSON object."
+            raise TypeError(msg)
+        return {str(k): v for k, v in decoded.items()}
+
+    def _execute_skill_tool(
+        self,
+        call: ChatToolCall,
+        tracker: _TurnTracker,
+    ) -> McpToolCallResult:
+        try:
+            args = self._decode_json_object(call.arguments_json)
+            payload = self._dispatch_skill_payload(call, args, tracker)
+        except (ValueError, TypeError, json.JSONDecodeError) as exc:
+            return McpToolCallResult(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                content_text=str(exc),
+                is_error=True,
+            )
+
+        bounded_text, was_truncated = truncate_tool_output(
+            json.dumps(payload, sort_keys=False),
+            self._bounds.max_tool_output_chars,
+        )
+        return McpToolCallResult(
+            call_id=call.call_id,
+            tool_name=call.tool_name,
+            content_text=bounded_text,
+            is_error=False,
+            truncated=was_truncated,
+        )
+
+    def _execute_tool_call(
+        self,
+        call: ChatToolCall,
+        tracker: _TurnTracker,
+    ) -> McpToolCallResult:
+        if call.tool_name in _RESERVED_SKILL_TOOLS and self._skills is not None:
+            return self._execute_skill_tool(call, tracker)
+        route = self._tool_routes.get(call.tool_name)
+        if route is None:
+            return McpToolCallResult(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                content_text=f"Unknown tool '{call.tool_name}'.",
+                is_error=True,
+            )
+        client, raw_name = route
+        try:
+            result = client.call_tool(
+                raw_name,
+                call.arguments_json,
+                call_id=call.call_id,
+                timeout_seconds=self._bounds.per_tool_timeout_seconds,
+            )
+        except Exception as exc:  # noqa: BLE001 - isolate tool execution errors
+            _LOGGER.warning(
+                "event=mcp_server_error server_id=%s stage=call_tool tool=%s error=%s",
+                client.server_id,
+                raw_name,
+                exc,
+            )
+            return McpToolCallResult(
+                call_id=call.call_id,
+                tool_name=call.tool_name,
+                content_text=f"Tool '{call.tool_name}' failed: {exc}",
+                is_error=True,
+            )
+
+        bounded_text, was_truncated = truncate_tool_output(
+            result.content_text,
+            self._bounds.max_tool_output_chars,
+        )
+        return McpToolCallResult(
+            call_id=result.call_id,
+            tool_name=call.tool_name,
+            content_text=bounded_text,
+            is_error=result.is_error,
+            evidence=result.evidence,
+            truncated=result.truncated or was_truncated,
+        )
+
+    def _finalize_turn(
+        self,
+        prompt: UserChatPrompt,
+        history: tuple[ChatMessage, ...],
+        tracker: _TurnTracker,
+        steps_used: int,
+    ) -> AgentTurnOutcome:
+        evidence = merge_graph_evidence(tuple(tracker.evidence_parts))
+        response_text = "".join(tracker.streamed_parts)
+        updated_history = trim_conversation_history(
+            (*history, *tracker.turn_messages),
+            self._bounds.max_history_messages,
+        )
+        duration_ms = int((time.monotonic() - tracker.started_at) * 1000)
+        activated = tuple(sorted(tracker.activated_skills))
+        _LOGGER.info(
+            "event=chat_turn_completed turn_id=%s model=%s steps=%d tools=%d "
+            "skills=%d evidence_nodes=%d evidence_edges=%d duration_ms=%d",
+            prompt.turn_id,
+            self._llm.model_name,
+            steps_used,
+            len(tracker.invoked_tools),
+            len(activated),
+            len(evidence.node_ids),
+            len(evidence.edge_ids),
+            duration_ms,
+        )
+        return AgentTurnOutcome(
+            turn_id=prompt.turn_id,
+            response_text=response_text,
+            graph_evidence=evidence,
+            invoked_tools=tuple(tracker.invoked_tools),
+            activated_skills=activated,
+            steps_used=steps_used,
+            updated_history=updated_history,
+        )
+
+    def run_turn(
+        self,
+        prompt: UserChatPrompt,
+        history: tuple[ChatMessage, ...],
+        on_text_delta: Callable[[str], None],
+        is_cancelled: Callable[[], bool],
+    ) -> AgentTurnOutcome:
+        """Run one bounded streaming ReAct turn and return updated history + provenance."""
+        started = time.monotonic()
+        deadline = started + self._bounds.turn_timeout_seconds
+        tracker = _TurnTracker(started_at=started)
+        user_msg = ChatMessage(role=ChatRole.USER, content=prompt.message.strip())
+        tracker.turn_messages.append(user_msg)
+        system_msg = self._build_system_message()
+
+        for step in range(1, self._bounds.max_steps + 1):
+            if is_cancelled():
+                return self._finalize_turn(prompt, history, tracker, steps_used=step - 1)
+            if time.monotonic() >= deadline:
+                msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
+                raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
+
+            model_messages = (system_msg, *history, *tracker.turn_messages)
+
+            def _emit(chunk: str) -> None:
+                if not chunk or is_cancelled():
+                    return
+                tracker.streamed_parts.append(chunk)
+                on_text_delta(chunk)
+
+            step_result = self._llm.stream_completion(
+                model_messages,
+                self._tools,
+                _emit,
+                is_cancelled,
+            )
+            if is_cancelled():
+                return self._finalize_turn(prompt, history, tracker, steps_used=step)
+
+            if not step_result.tool_calls:
+                final_text = step_result.text or "".join(tracker.streamed_parts)
+                if final_text.strip():
+                    tracker.turn_messages.append(
+                        ChatMessage(role=ChatRole.ASSISTANT, content=final_text)
+                    )
+                return self._finalize_turn(prompt, history, tracker, steps_used=step)
+
+            tracker.turn_messages.append(
+                ChatMessage(
+                    role=ChatRole.ASSISTANT,
+                    content=step_result.text,
+                    tool_calls=step_result.tool_calls,
+                )
+            )
+            self._run_tool_calls(step_result.tool_calls, tracker, deadline, is_cancelled)
+
+        msg = f"Agent exceeded maximum step limit of {self._bounds.max_steps} without final answer."
+        raise AgentChatError(ChatErrorCode.MAX_STEPS_EXCEEDED, msg)
+
+    def _run_tool_calls(
+        self,
+        calls: tuple[ChatToolCall, ...],
+        tracker: _TurnTracker,
+        deadline: float,
+        is_cancelled: Callable[[], bool],
+    ) -> None:
+        for call in calls:
+            if is_cancelled():
+                return
+            if time.monotonic() >= deadline:
+                msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
+                raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
+            result = self._execute_tool_call(call, tracker)
+            tracker.invoked_tools.append(call.tool_name)
+            if result.evidence.node_ids or result.evidence.edge_ids:
+                tracker.evidence_parts.append(result.evidence)
+            tracker.turn_messages.append(
+                ChatMessage(
+                    role=ChatRole.TOOL,
+                    content=result.content_text,
+                    tool_call_id=call.call_id,
+                    tool_name=call.tool_name,
+                )
+            )

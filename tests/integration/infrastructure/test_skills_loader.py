@@ -1,0 +1,93 @@
+"""Offline integration tests for FilesystemSkillRepository containment and validation."""
+
+import logging
+from pathlib import Path
+
+import pytest
+
+from reality_check.domain.skills import MAX_SKILL_RESOURCE_BYTES
+from reality_check.infrastructure.skills.filesystem_loader import FilesystemSkillRepository
+
+
+def test_filesystem_skill_repository_discovers_valid_skips_malformed_and_blocks_escapes(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.WARNING, logger="reality_check")
+    skills_root = tmp_path / "skills"
+    skills_root.mkdir()
+
+    # Valid skill with references/, assets/, scripts/, and an escaping symlink
+    valid = skills_root / "domain-explorer"
+    (valid / "references").mkdir(parents=True)
+    (valid / "assets").mkdir()
+    (valid / "scripts").mkdir()
+    (valid / "SKILL.md").write_text(
+        "---\n"
+        "name: domain-explorer\n"
+        "description: Inspect domain concepts and deprecated endpoints.\n"
+        "license: MIT\n"
+        "metadata:\n"
+        "  author: rc-team\n"
+        "allowed-tools: kg_get_overview kg_search_nodes\n"
+        "---\n\n"
+        "# Instructions\nUse kg_get_overview first.\n",
+        encoding="utf-8",
+    )
+    (valid / "references" / "checklist.md").write_text("Check deprecated flags.", encoding="utf-8")
+    (valid / "assets" / "template.txt").write_text("Template body", encoding="utf-8")
+    (valid / "scripts" / "run.sh").write_text("echo nope", encoding="utf-8")
+    outside_secret = tmp_path / "outside.txt"
+    outside_secret.write_text("SECRET", encoding="utf-8")
+    (valid / "references" / "escape.md").symlink_to(outside_secret)
+    (valid / "references" / "huge.txt").write_text(
+        "A" * (MAX_SKILL_RESOURCE_BYTES + 10),
+        encoding="utf-8",
+    )
+
+    # Malformed skill: name mismatch
+    bad_mismatch = skills_root / "wrong-folder"
+    bad_mismatch.mkdir()
+    (bad_mismatch / "SKILL.md").write_text(
+        "---\nname: other-name\ndescription: mismatch\n---\nbody\n",
+        encoding="utf-8",
+    )
+
+    # Malformed skill: missing SKILL.md
+    (skills_root / "empty-skill").mkdir()
+
+    repo = FilesystemSkillRepository(str(skills_root))
+    listed = repo.list_skills()
+    assert [s.name for s in listed] == ["domain-explorer"]
+    assert listed[0].allowed_tools == ("kg_get_overview", "kg_search_nodes")
+    assert len(repo.warnings) == 2
+    assert any("event=skill_validation_warning" in r.message for r in caplog.records)
+
+    doc = repo.load_skill("domain-explorer")
+    assert doc is not None
+    assert "Use kg_get_overview first." in doc.instructions
+    assert "references/checklist.md" in doc.available_resources
+    assert "assets/template.txt" in doc.available_resources
+    assert all(not p.startswith("scripts/") for p in doc.available_resources)
+    assert "references/escape.md" not in doc.available_resources
+
+    ref = repo.read_resource("domain-explorer", "references/checklist.md")
+    assert ref.content == "Check deprecated flags."
+
+    with pytest.raises(ValueError, match="not permitted"):
+        repo.read_resource("domain-explorer", "scripts/run.sh")
+    with pytest.raises(ValueError, match="escapes skill directory"):
+        repo.read_resource("domain-explorer", "references/escape.md")
+    with pytest.raises(ValueError, match="exceeds maximum"):
+        repo.read_resource("domain-explorer", "references/huge.txt")
+    with pytest.raises(ValueError, match="clean relative path"):
+        repo.read_resource("domain-explorer", "references/../SKILL.md")
+
+
+def test_filesystem_skill_repository_fails_fast_on_missing_or_file_path(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        FilesystemSkillRepository(str(tmp_path / "missing"))
+    not_dir = tmp_path / "file.txt"
+    not_dir.write_text("hi", encoding="utf-8")
+    with pytest.raises(ValueError, match="not a directory"):
+        FilesystemSkillRepository(str(not_dir))

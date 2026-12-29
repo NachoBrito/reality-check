@@ -3,8 +3,12 @@
 import json
 import urllib.parse
 
+from reality_check.application.mcp_graph_service import (
+    encode_snapshot_edge,
+    encode_snapshot_node,
+)
 from reality_check.domain.assessment import RequirementAssessment, RequirementInput
-from reality_check.domain.snapshot import KnowledgeGraphSnapshot, SnapshotPropertyValue
+from reality_check.domain.snapshot import KnowledgeGraphSnapshot
 
 MAX_REQUEST_BODY_BYTES = 65_536
 
@@ -128,12 +132,6 @@ def assessment_to_dict(assessment: RequirementAssessment) -> dict[str, object]:
     }
 
 
-def _serialize_property_value(value: SnapshotPropertyValue) -> object:
-    if isinstance(value, tuple):
-        return list(value)
-    return value
-
-
 def snapshot_to_dict(snapshot: KnowledgeGraphSnapshot) -> dict[str, object]:
     """Serialize KnowledgeGraphSnapshot to the v1.0 GET /api/knowledge-graph contract."""
     return {
@@ -152,30 +150,8 @@ def snapshot_to_dict(snapshot: KnowledgeGraphSnapshot) -> dict[str, object]:
                 "unverified": snapshot.summary.cross_layer_edges.unverified,
             },
         },
-        "nodes": [
-            {
-                "id": node.id,
-                "node_type": node.node_type.value,
-                "plane": node.plane.value,
-                "label": node.label,
-                "has_embedding": node.has_embedding,
-                "status": node.status.value if node.status is not None else None,
-                "properties": {k: _serialize_property_value(v) for k, v in node.properties},
-            }
-            for node in snapshot.nodes
-        ],
-        "edges": [
-            {
-                "id": edge.id,
-                "edge_type": edge.edge_type.value,
-                "source": edge.source,
-                "target": edge.target,
-                "verified": edge.verified,
-                "confidence": edge.confidence,
-                "properties": dict(edge.properties),
-            }
-            for edge in snapshot.edges
-        ],
+        "nodes": [encode_snapshot_node(node) for node in snapshot.nodes],
+        "edges": [encode_snapshot_edge(edge) for edge in snapshot.edges],
     }
 
 
