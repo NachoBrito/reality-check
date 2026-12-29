@@ -10,6 +10,12 @@ from reality_check.application.ports import (
     PersistenceDelta,
     ValidatedBatch,
 )
+from reality_check.domain.assessment import (
+    LlmAssessmentDraft,
+    QualityScores,
+    RequirementInput,
+    RetrievedGraphContext,
+)
 from reality_check.domain.edges import CandidateLink, CrossLayerKey, GraphEdge
 from reality_check.domain.enums import (
     CROSS_LAYER_EDGE_TYPES,
@@ -65,6 +71,7 @@ class InMemoryKnowledgeGraphRepository:
         self.nodes: dict[str, GraphNode] = {}
         self.edges: dict[str, GraphEdge] = {}
         self.fail_on_commit: Exception | None = None
+        self.read_calls: int = 0
 
     def load_reference_index(self) -> ReferenceIndex:
         node_types = tuple((nid, self.nodes[nid].node_type) for nid in sorted(self.nodes))
@@ -319,7 +326,16 @@ class InMemoryKnowledgeGraphRepository:
             max_items=max_items,
         )
 
+    def load_all_nodes_and_edges(
+        self,
+    ) -> tuple[tuple[GraphNode, ...], tuple[GraphEdge, ...]]:
+        self.read_calls += 1
+        sorted_nodes = tuple(self.nodes[nid] for nid in sorted(self.nodes))
+        sorted_edges = tuple(self.edges[eid] for eid in sorted(self.edges))
+        return sorted_nodes, sorted_edges
+
     def get_node(self, node_id: str) -> GraphNode | None:
+        self.read_calls += 1
         return self.nodes.get(node_id)
 
     def find_aliases(self, term: str, context: str | None = None) -> tuple[AliasMatch, ...]:
@@ -343,6 +359,7 @@ class InMemoryKnowledgeGraphRepository:
         return tuple(matches)
 
     def traverse(self, query: TraversalQuery) -> TraversalResult:
+        self.read_calls += 1
         visited_nodes: dict[str, GraphNode] = {}
         collected_edges: dict[str, GraphEdge] = {}
         frontier: set[str] = set()
@@ -414,6 +431,7 @@ class InMemoryKnowledgeGraphRepository:
         node_types: tuple[NodeType, ...],
         include_deprecated: bool = False,
     ) -> tuple[StoredEmbedding, ...]:
+        self.read_calls += 1
         allowed = set(node_types)
         results: list[StoredEmbedding] = []
         for node in self.nodes.values():
@@ -495,3 +513,49 @@ class FakeLinkInferenceProvider:
         if self._error is not None:
             raise self._error
         return self._candidates
+
+
+class FakeAssessmentLlmProvider:
+    """In-memory RequirementAssessmentLlmProvider capturing received requirement & graph context."""
+
+    def __init__(
+        self,
+        draft: LlmAssessmentDraft | None = None,
+        *,
+        model: str = "fake-assess-llm",
+        error: Exception | None = None,
+    ) -> None:
+        self._draft = draft or LlmAssessmentDraft(
+            scores=QualityScores(
+                ambiguity_score=4.0,
+                completeness_score=3.5,
+                consistency_score=4.5,
+                correctness_score=4.0,
+                relevance_score=5.0,
+                traceability_score=4.0,
+                feasibility_score=4.0,
+                overall_score=4.1,
+            ),
+            rationale="Grounded assessment rationale.",
+            suggested_user_story="As a Customer, I want to manage my Cart.",
+            suggested_acceptance_criteria=(
+                "Given a Customer with a Cart, when an item is removed, then total updates.",
+            ),
+        )
+        self._model = model
+        self._error = error
+        self.calls: list[tuple[RequirementInput, RetrievedGraphContext | None]] = []
+
+    @property
+    def model_name(self) -> str:
+        return self._model
+
+    def assess_requirement(
+        self,
+        requirement: RequirementInput,
+        graph_context: RetrievedGraphContext | None,
+    ) -> LlmAssessmentDraft:
+        self.calls.append((requirement, graph_context))
+        if self._error is not None:
+            raise self._error
+        return self._draft

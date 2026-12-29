@@ -11,7 +11,7 @@ from reality_check.infrastructure.parsers.openapi_parser import OpenAPIParser
 from reality_check.infrastructure.parsers.standard_vocab_parser import StandardVocabParser
 from reality_check.infrastructure.parsers.ui_catalog_parser import UICatalogParser
 
-EXAMPLES_DIR = Path(__file__).resolve().parents[3] / "examples" / "ecommerce"
+EXAMPLES_DIR = Path(__file__).resolve().parents[3] / "examples" / "ecommerce" / "ingest"
 
 
 def test_domain_model_parser_parses_sample_yaml_and_rejects_bad_input() -> None:

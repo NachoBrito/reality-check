@@ -38,16 +38,67 @@ class CliRunOptions:
     provider: ProviderSettings = ProviderSettings()
 
 
+@dataclass(frozen=True, slots=True)
+class ServeRunOptions:
+    db_path: str
+    host: str = "127.0.0.1"
+    port: int = 8000
+    provider: ProviderSettings = ProviderSettings()
+
+    def __post_init__(self) -> None:
+        if not self.db_path.strip():
+            msg = "--db must not be empty"
+            raise ValueError(msg)
+        if not (0 <= self.port <= 65535):  # noqa: PLR2004 - TCP port range
+            msg = f"--port must be between 0 and 65535 (got {self.port})"
+            raise ValueError(msg)
+        if self.provider.provider_timeout <= 0:
+            msg = "--provider-timeout must be positive"
+            raise ValueError(msg)
+
+
+type ParsedCliCommand = CliRunOptions | ServeRunOptions
+
+
 type SessionRunner = Callable[
     [CliRunOptions, Callable[[KnowledgeGraphClient, IngestionOptions], IngestionReport]],
     IngestionReport,
 ]
 
 
+def _add_shared_provider_args(
+    subparser: argparse.ArgumentParser,
+    *,
+    include_stage2: bool,
+) -> None:
+    subparser.add_argument("--enable-embeddings", action="store_true", default=False)
+    if include_stage2:
+        subparser.add_argument("--enable-stage2", action="store_true", default=False)
+    subparser.add_argument("--provider-url", default="http://localhost:8080")
+    subparser.add_argument("--embedding-url", default=None)
+    subparser.add_argument("--llm-url", default=None)
+    subparser.add_argument("--embedding-model", default="default")
+    subparser.add_argument("--llm-model", default="default")
+    subparser.add_argument("--provider-timeout", type=float, default=120.0)
+
+
+def _extract_provider_settings(ns: argparse.Namespace) -> ProviderSettings:
+    return ProviderSettings(
+        enable_embeddings=bool(ns.enable_embeddings),
+        enable_stage2=bool(getattr(ns, "enable_stage2", False)),
+        provider_url=str(ns.provider_url),
+        embedding_url=str(ns.embedding_url) if ns.embedding_url is not None else None,
+        llm_url=str(ns.llm_url) if ns.llm_url is not None else None,
+        embedding_model=str(ns.embedding_model),
+        llm_model=str(ns.llm_model),
+        provider_timeout=float(ns.provider_timeout),
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="reality-check",
-        description="Local knowledge graph ingestion CLI.",
+        description="Local knowledge graph ingestion and GraphRAG assessment CLI.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     ingest = subparsers.add_parser("ingest", help="Ingest heterogeneous artifacts into the graph.")
@@ -61,19 +112,29 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="Standard Vocabulary JSON/JSON-LD.",
     )
-    ingest.add_argument("--enable-embeddings", action="store_true", default=False)
-    ingest.add_argument("--enable-stage2", action="store_true", default=False)
-    ingest.add_argument("--provider-url", default="http://localhost:8080")
-    ingest.add_argument("--embedding-url", default=None)
-    ingest.add_argument("--llm-url", default=None)
-    ingest.add_argument("--embedding-model", default="default")
-    ingest.add_argument("--llm-model", default="default")
-    ingest.add_argument("--provider-timeout", type=float, default=120.0)
+    _add_shared_provider_args(ingest, include_stage2=True)
+
+    serve = subparsers.add_parser(
+        "serve",
+        help="Run the local read-only GraphRAG requirement assessment REST server.",
+    )
+    serve.add_argument("--db", required=True, help="Path to existing local database (.lbdb).")
+    serve.add_argument("--host", default="127.0.0.1", help="HTTP server bind host.")
+    serve.add_argument("--port", type=int, default=8000, help="HTTP server bind port.")
+    _add_shared_provider_args(serve, include_stage2=False)
     return parser
 
 
-def parse_cli_args(argv: Sequence[str]) -> CliRunOptions:
+def parse_command_args(argv: Sequence[str]) -> ParsedCliCommand:
     ns = build_parser().parse_args(list(argv))
+    provider = _extract_provider_settings(ns)
+    if ns.command == "serve":
+        return ServeRunOptions(
+            db_path=str(ns.db),
+            host=str(ns.host),
+            port=int(ns.port),
+            provider=provider,
+        )
     files: list[ArtifactFileSpec] = []
     files.extend(ArtifactFileSpec(ArtifactKind.STANDARD_VOCAB, p) for p in ns.standard_vocab)
     files.extend(ArtifactFileSpec(ArtifactKind.DOMAIN_MODEL, p) for p in ns.domain)
@@ -82,17 +143,16 @@ def parse_cli_args(argv: Sequence[str]) -> CliRunOptions:
     return CliRunOptions(
         db_path=str(ns.db),
         files=tuple(files),
-        provider=ProviderSettings(
-            enable_embeddings=bool(ns.enable_embeddings),
-            enable_stage2=bool(ns.enable_stage2),
-            provider_url=str(ns.provider_url),
-            embedding_url=str(ns.embedding_url) if ns.embedding_url is not None else None,
-            llm_url=str(ns.llm_url) if ns.llm_url is not None else None,
-            embedding_model=str(ns.embedding_model),
-            llm_model=str(ns.llm_model),
-            provider_timeout=float(ns.provider_timeout),
-        ),
+        provider=provider,
     )
+
+
+def parse_cli_args(argv: Sequence[str]) -> CliRunOptions:
+    parsed = parse_command_args(argv)
+    if not isinstance(parsed, CliRunOptions):
+        msg = "Expected 'ingest' command arguments."
+        raise TypeError(msg)
+    return parsed
 
 
 def report_to_dict(report: IngestionReport) -> dict[str, object]:

@@ -1,6 +1,8 @@
 """Embedded LadybugDB implementation of KnowledgeGraphRepository."""
 
+import threading
 from dataclasses import dataclass
+from pathlib import Path
 from types import TracebackType
 from typing import Self
 
@@ -78,11 +80,50 @@ class _TraversalState:
 class LadybugGraphRepository:
     """Local embedded LadybugDB graph store implementing KnowledgeGraphRepository."""
 
-    def __init__(self, db_path: str = ":memory:") -> None:
+    def __init__(self, db_path: str = ":memory:", *, read_only: bool = False) -> None:
         self._db_path = db_path
-        self._db = lb.Database(db_path)
-        self._conn = lb.Connection(self._db)
-        self._initialize_schema()
+        self._read_only = read_only
+        self._lock = threading.Lock()
+        if read_only:
+            self._validate_read_only_path(db_path)
+            self._db = lb.Database(db_path, read_only=True)
+            self._conn = lb.Connection(self._db)
+            try:
+                self._verify_read_only_schema()
+            except Exception:
+                self.close()
+                raise
+        else:
+            self._db = lb.Database(db_path)
+            self._conn = lb.Connection(self._db)
+            self._initialize_schema()
+
+    @staticmethod
+    def _validate_read_only_path(db_path: str) -> None:
+        cleaned = db_path.strip()
+        if not cleaned or cleaned == ":memory:":
+            msg = "Read-only mode requires a filesystem path to an existing local database."
+            raise ValueError(msg)
+        target = Path(cleaned)
+        if not target.exists():
+            msg = f"Local knowledge graph database not found at '{cleaned}'."
+            raise FileNotFoundError(msg)
+        if not target.is_file():
+            msg = f"Local knowledge graph database path '{cleaned}' is not a readable file."
+            raise ValueError(msg)
+
+    def _verify_read_only_schema(self) -> None:
+        rows = self._exec_rows(
+            "MATCH (m:KgMeta {meta_key: $k}) RETURN m.meta_value",
+            parameters={"k": "schema_version"},
+        )
+        if not rows or str(rows[0][0]) != LADYBUG_SCHEMA_VERSION:
+            found = str(rows[0][0]) if rows else "missing"
+            msg = (
+                f"Local database '{self._db_path}' has unsupported or uninitialized schema "
+                f"(expected '{LADYBUG_SCHEMA_VERSION}', found '{found}')."
+            )
+            raise ValueError(msg)
 
     def __enter__(self) -> Self:
         return self
@@ -105,9 +146,10 @@ class LadybugGraphRepository:
         query: str,
         parameters: dict[str, object] | None = None,
     ) -> list[list[object]]:
-        result = self._conn.execute(query, parameters=parameters)
-        single = result[-1] if isinstance(result, list) else result
-        raw_rows = single.get_all()
+        with self._lock:
+            result = self._conn.execute(query, parameters=parameters)
+            single = result[-1] if isinstance(result, list) else result
+            raw_rows = single.get_all()
         return [list(row) if isinstance(row, list) else list(row.values()) for row in raw_rows]
 
     def _initialize_schema(self) -> None:
@@ -162,7 +204,13 @@ class LadybugGraphRepository:
                 keys.add(row_to_edge(et, row).cross_layer_key)
         return frozenset(keys)
 
+    def _require_writable(self) -> None:
+        if self._read_only:
+            msg = f"Cannot mutate knowledge graph '{self._db_path}' opened in read-only mode."
+            raise RuntimeError(msg)
+
     def apply_ingestion_batch(self, batch: ValidatedBatch) -> PersistenceDelta:
+        self._require_writable()
         existing_nodes = self._load_existing_nodes_for_batch(batch)
         existing_edges = self._load_existing_edges_for_batch(batch)
         existing_endpoints = self._fetch_all_nodes_by_type(NodeType.ENDPOINT)
@@ -295,6 +343,7 @@ class LadybugGraphRepository:
         return tuple(deprecated)
 
     def apply_inferred_links(self, links: tuple[GraphEdge, ...]) -> InferredMutationCounts:
+        self._require_writable()
         if not links:
             return InferredMutationCounts(created=0, updated=0, unchanged=0, by_type=())
         needed_types = {link.edge_type for link in links}
@@ -499,6 +548,15 @@ class LadybugGraphRepository:
             nodes=tuple(state.visited[k] for k in sorted(state.visited)),
             edges=tuple(state.collected[k] for k in sorted(state.collected)),
         )
+
+    def load_all_nodes_and_edges(
+        self,
+    ) -> tuple[tuple[GraphNode, ...], tuple[GraphEdge, ...]]:
+        all_nodes = self._load_all_nodes()
+        all_edges = self._load_edges_for_traversal(())
+        sorted_nodes = tuple(all_nodes[nid] for nid in sorted(all_nodes))
+        sorted_edges = tuple(sorted(all_edges, key=lambda edge: edge.edge_id))
+        return sorted_nodes, sorted_edges
 
     def _load_all_nodes(self) -> dict[str, GraphNode]:
         all_nodes: dict[str, GraphNode] = {}

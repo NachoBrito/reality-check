@@ -17,7 +17,7 @@ from reality_check.wiring import create_knowledge_graph_session
 from tests.unit.application.fakes import FakeEmbeddingProvider
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-EXAMPLES_DIR = REPO_ROOT / "examples" / "ecommerce"
+EXAMPLES_DIR = REPO_ROOT / "examples" / "ecommerce" / "ingest"
 FIXTURES_DIR = REPO_ROOT / "tests" / "fixtures" / "ecommerce"
 
 

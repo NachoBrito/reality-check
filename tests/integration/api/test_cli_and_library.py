@@ -74,9 +74,7 @@ def test_parse_cli_args_collects_repeatable_sources_and_flags() -> None:
 
     custom_timeout = parse_cli_args(["ingest", "--db", "graph.lbdb", "--provider-timeout", "240"])
     assert custom_timeout.provider.provider_timeout == 240.0
-    custom_timeout = parse_cli_args(
-        ["ingest", "--db", "graph.lbdb", "--provider-timeout", "240"]
-    )
+    custom_timeout = parse_cli_args(["ingest", "--db", "graph.lbdb", "--provider-timeout", "240"])
     assert custom_timeout.provider.provider_timeout == 240.0
 
 

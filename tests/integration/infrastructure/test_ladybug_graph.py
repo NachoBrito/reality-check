@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+import ladybug as lb
+import pytest
+
 from reality_check.application.ports import ValidatedBatch
 from reality_check.domain.edges import GraphEdge, make_edge_id
 from reality_check.domain.enums import (
@@ -259,3 +262,52 @@ def test_ladybug_roundtrip_idempotency_deprecation_stage2_and_embeddings(tmp_pat
         assert isinstance(persisted_product, DomainEntity)
         assert persisted_product.embedding is not None
         assert len(persisted_product.embedding) == 2
+
+
+def test_ladybug_read_only_mode_and_load_all_nodes_and_edges(tmp_path: Path) -> None:
+    db_file = str(tmp_path / "readonly.lbdb")
+    batch = _full_sample_batch()
+    with LadybugGraphRepository(db_file) as writer:
+        writer.apply_ingestion_batch(batch)
+
+    with LadybugGraphRepository(db_file, read_only=True) as reader:
+        nodes, edges = reader.load_all_nodes_and_edges()
+        assert len(nodes) == 12
+        assert len(edges) == 13
+        assert [n.node_id for n in nodes] == sorted(n.node_id for n in nodes)
+        assert [e.edge_id for e in edges] == sorted(e.edge_id for e in edges)
+
+        # Write operations are rejected at the storage engine level in read-only mode
+        with pytest.raises(RuntimeError):
+            reader.apply_ingestion_batch(batch)
+
+    # Empty initialized DB is valid in read-only mode
+    empty_db = str(tmp_path / "empty.lbdb")
+    with LadybugGraphRepository(empty_db):
+        pass
+    with LadybugGraphRepository(empty_db, read_only=True) as empty_reader:
+        assert empty_reader.load_all_nodes_and_edges() == ((), ())
+
+
+def test_ladybug_read_only_fail_fast_on_invalid_paths_and_schema(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="filesystem path"):
+        LadybugGraphRepository(":memory:", read_only=True)
+
+    with pytest.raises(FileNotFoundError, match="not found"):
+        LadybugGraphRepository(str(tmp_path / "missing.lbdb"), read_only=True)
+
+    with pytest.raises(ValueError, match="readable file"):
+        LadybugGraphRepository(str(tmp_path), read_only=True)
+
+    # Corrupt non-database file fails fast
+    corrupt = tmp_path / "corrupt.lbdb"
+    corrupt.write_text("not a ladybug db", encoding="utf-8")
+    with pytest.raises(RuntimeError):
+        LadybugGraphRepository(str(corrupt), read_only=True)
+
+    # Valid LadybugDB file missing KgMeta schema_version fails fast
+    uninit = str(tmp_path / "uninit.lbdb")
+    raw_db = lb.Database(uninit)
+    raw_db.close()
+    with pytest.raises((RuntimeError, ValueError)):
+        LadybugGraphRepository(uninit, read_only=True)

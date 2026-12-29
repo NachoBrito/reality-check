@@ -1,0 +1,88 @@
+# Example HTTP requests for POST /api/requirement-assessment
+# Compatible with VS Code REST Client, JetBrains HTTP Client, and Kulala.
+# Start the server first against the ingested e-commerce sample database:
+#   uv run reality-check serve --db /tmp/reality-check-demo.lbdb --port 8000 --provider-url http://localhost:8080
+
+@baseUrl = http://127.0.0.1:8000
+
+### 1. Assess a requirement with GraphRAG enabled (default) — informal aliases ("buyer", "item", "basket", "SKU")
+POST {{baseUrl}}/api/requirement-assessment
+Content-Type: application/json
+Accept: application/json
+
+{
+  "description": "Allow buyers to view an item SKU and remove the item from their basket before checkout.",
+  "user_story": "As a buyer, I want to remove an item from my basket so that the basket subtotal reflects only the products I intend to purchase.",
+  "acceptance_criteria": [
+    "Given a basket containing at least one item, when the buyer removes an item in CartDrawer, then the basket subtotal updates immediately.",
+    "Given the buyer removes the final item, then the basket displays an empty state with a zero subtotal."
+  ]
+}
+
+### 2. Assess a requirement that conflicts with a domain business rule (BR-ORDER-001) and deprecated endpoint (cancelOrderLegacy)
+POST {{baseUrl}}/api/requirement-assessment?use_rag=true
+Content-Type: application/json
+Accept: application/json
+
+{
+  "description": "Allow customers to cancel any existing order at any time, including shipped orders, using the legacy cancellation endpoint.",
+  "user_story": "As a Customer, I want to cancel my shipped Order via cancelOrderLegacy so that I receive an automatic refund.",
+  "acceptance_criteria": [
+    "Given an Order with status shipped, when the Customer submits a cancel request, then the Order status changes to cancelled.",
+    "Given a cancelled Order, then the system refunds the associated Payment automatically."
+  ]
+}
+
+### 3. Assess a requirement using a single free-text string for acceptance_criteria
+POST {{baseUrl}}/api/requirement-assessment
+Content-Type: application/json
+Accept: application/json
+
+{
+  "description": "Display unit price and SKU on the catalog product card and validate product lookup through Commerce Core API.",
+  "user_story": "As a Customer, I want to see accurate Product pricing and SKU details on ProductCard so that I can compare items.",
+  "acceptance_criteria": "- ProductCard renders sku and price_cents from getProductById.\n- Missing optional subtitle renders without layout errors."
+}
+
+### 4. Assess an incomplete requirement (description only — omits user_story and acceptance_criteria)
+POST {{baseUrl}}/api/requirement-assessment
+Content-Type: application/json
+Accept: application/json
+
+{
+  "description": "Add express checkout support for returning buyers."
+}
+
+### 5. Baseline LLM-only assessment with GraphRAG disabled (?use_rag=false) for side-by-side comparison
+POST {{baseUrl}}/api/requirement-assessment?use_rag=false
+Content-Type: application/json
+Accept: application/json
+
+{
+  "description": "Allow buyers to view an item SKU and remove the item from their basket before checkout.",
+  "user_story": "As a buyer, I want to remove an item from my basket so that the basket subtotal reflects only the products I intend to purchase.",
+  "acceptance_criteria": [
+    "Given a basket containing at least one item, when the buyer removes an item in CartDrawer, then the basket subtotal updates immediately.",
+    "Given the buyer removes the final item, then the basket displays an empty state with a zero subtotal."
+  ]
+}
+
+### 6. Validation error: invalid use_rag query parameter (400 Bad Request)
+POST {{baseUrl}}/api/requirement-assessment?use_rag=maybe
+Content-Type: application/json
+Accept: application/json
+
+{
+  "description": "Allow buyers to clear their basket."
+}
+
+### 7. Validation error: empty requirement payload (422 Unprocessable Entity)
+POST {{baseUrl}}/api/requirement-assessment
+Content-Type: application/json
+Accept: application/json
+
+{
+  "description": "   ",
+  "user_story": "",
+  "acceptance_criteria": []
+}

@@ -10,7 +10,7 @@
 ## Prerequisites
 
 - Python `>=3.15` managed by `uv` (`uv sync --frozen --dev`).
-- Local sample e-commerce artifacts under `examples/ecommerce/`:
+- Local sample e-commerce artifacts under `examples/ecommerce/ingest/`:
   - `domain_model.yaml`
   - `orders_catalog_api.yaml`
   - `orders_catalog_api_v2.yaml` (updated spec with modified + removed endpoint)
@@ -27,10 +27,10 @@ Run deterministic ingestion across all four artifact formats into a fresh local 
 ```bash
 uv run python -m reality_check.cli_app ingest \
   --db /tmp/reality-check-demo.lbdb \
-  --standard-vocab examples/ecommerce/schema_org_ecommerce.jsonld \
-  --domain examples/ecommerce/domain_model.yaml \
-  --openapi examples/ecommerce/orders_catalog_api.yaml \
-  --ui-catalog examples/ecommerce/ui_catalog.json
+  --standard-vocab examples/ecommerce/ingest/schema_org_ecommerce.jsonld \
+  --domain examples/ecommerce/ingest/domain_model.yaml \
+  --openapi examples/ecommerce/ingest/orders_catalog_api.yaml \
+  --ui-catalog examples/ecommerce/ingest/ui_catalog.json
 ```
 
 **Expected outcome**:
@@ -49,10 +49,10 @@ Re-run the exact same command against `/tmp/reality-check-demo.lbdb`:
 ```bash
 uv run python -m reality_check.cli_app ingest \
   --db /tmp/reality-check-demo.lbdb \
-  --standard-vocab examples/ecommerce/schema_org_ecommerce.jsonld \
-  --domain examples/ecommerce/domain_model.yaml \
-  --openapi examples/ecommerce/orders_catalog_api.yaml \
-  --ui-catalog examples/ecommerce/ui_catalog.json
+  --standard-vocab examples/ecommerce/ingest/schema_org_ecommerce.jsonld \
+  --domain examples/ecommerce/ingest/domain_model.yaml \
+  --openapi examples/ecommerce/ingest/orders_catalog_api.yaml \
+  --ui-catalog examples/ecommerce/ingest/ui_catalog.json
 ```
 
 **Expected outcome**:
@@ -69,7 +69,7 @@ Re-ingest an updated OpenAPI specification that updates one endpoint and removes
 ```bash
 uv run python -m reality_check.cli_app ingest \
   --db /tmp/reality-check-demo.lbdb \
-  --openapi examples/ecommerce/orders_catalog_api_v2.yaml
+  --openapi examples/ecommerce/ingest/orders_catalog_api_v2.yaml
 ```
 
 **Expected outcome**:
@@ -104,9 +104,9 @@ With local OpenAI-compatible `llama-server` instance(s) running (separate ports 
 ```bash
 uv run python -m reality_check.cli_app ingest \
   --db /tmp/reality-check-demo.lbdb \
-  --domain examples/ecommerce/domain_model.yaml \
-  --openapi examples/ecommerce/orders_catalog_api.yaml \
-  --ui-catalog examples/ecommerce/ui_catalog.json \
+  --domain examples/ecommerce/ingest/domain_model.yaml \
+  --openapi examples/ecommerce/ingest/orders_catalog_api.yaml \
+  --ui-catalog examples/ecommerce/ingest/ui_catalog.json \
   --enable-embeddings \
   --enable-stage2 \
   --embedding-url http://localhost:8081 \

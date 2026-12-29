@@ -33,13 +33,13 @@ The ingestion Command-Line Interface (CLI) accepts four artifact categories. You
 
 Pass standard vocabulary files with `--standard-vocab`. The parser reads Schema.org JSON for Linked Data (JSON-LD) files with `@graph` entries and simplified JavaScript Object Notation (JSON) manifests with `concepts` entries. The parser creates `StandardConcept` nodes and `SUBCLASS_OF` edges.
 
-Sample file: [`examples/ecommerce/schema_org_ecommerce.jsonld`](../../examples/ecommerce/schema_org_ecommerce.jsonld).
+Sample file: [`examples/ecommerce/ingest/schema_org_ecommerce.jsonld`](../../examples/ecommerce/ingest/schema_org_ecommerce.jsonld).
 
 ### 2. Domain Model (YAML or JSON)
 
 Pass domain model files with `--domain`. Each file defines canonical `entities`, nested `attributes`, inter-entity `relationships`, informal `aliases`, optional `standard_concepts` links, and optional `business_rules`. Each `DomainEntity` requires a unique `canonical_name`.
 
-Sample file: [`examples/ecommerce/domain_model.yaml`](../../examples/ecommerce/domain_model.yaml).
+Sample file: [`examples/ecommerce/ingest/domain_model.yaml`](../../examples/ecommerce/ingest/domain_model.yaml).
 
 ### 3. Service Catalog (OpenAPI 3.0 or OpenAPI 3.1)
 
@@ -51,13 +51,13 @@ Add these vendor extensions to create verified Stage 1 edges across layers:
 - `x-domain-attribute` (`Entity.attribute` or `attribute`) on a schema property to create a `MAPS_TO` edge.
 - `x-domain-reads`, `x-domain-writes`, or `x-domain-entity` with optional `x-domain-operation` on an operation to create `READS` or `WRITES` edges.
 
-Sample files: [`examples/ecommerce/orders_catalog_api.yaml`](../../examples/ecommerce/orders_catalog_api.yaml) and [`examples/ecommerce/orders_catalog_api_v2.yaml`](../../examples/ecommerce/orders_catalog_api_v2.yaml).
+Sample files: [`examples/ecommerce/ingest/orders_catalog_api.yaml`](../../examples/ecommerce/ingest/orders_catalog_api.yaml) and [`examples/ecommerce/ingest/orders_catalog_api_v2.yaml`](../../examples/ecommerce/ingest/orders_catalog_api_v2.yaml).
 
 ### 4. UI Component Catalog (JSON or YAML)
 
 Pass UI catalog files with `--ui-catalog`. The parser accepts canonical manifests with a `components` list and Storybook metadata exports with `entries` or `stories`. Add `renders` with entity names and `consumes` with endpoint references to create verified `RENDERS` and `CONSUMES` edges.
 
-Sample file: [`examples/ecommerce/ui_catalog.json`](../../examples/ecommerce/ui_catalog.json).
+Sample file: [`examples/ecommerce/ingest/ui_catalog.json`](../../examples/ecommerce/ingest/ui_catalog.json).
 
 For the complete schema reference, see [`contracts/input-formats.md`](../../specs/001-knowledge-graph-ingestion/contracts/input-formats.md).
 
@@ -73,10 +73,10 @@ By default, the ingestion CLI runs completely offline and loads no LLM modules.
 ```bash
 uv run reality-check ingest \
   --db /tmp/reality-check-demo.lbdb \
-  --standard-vocab examples/ecommerce/schema_org_ecommerce.jsonld \
-  --domain examples/ecommerce/domain_model.yaml \
-  --openapi examples/ecommerce/orders_catalog_api.yaml \
-  --ui-catalog examples/ecommerce/ui_catalog.json
+  --standard-vocab examples/ecommerce/ingest/schema_org_ecommerce.jsonld \
+  --domain examples/ecommerce/ingest/domain_model.yaml \
+  --openapi examples/ecommerce/ingest/orders_catalog_api.yaml \
+  --ui-catalog examples/ecommerce/ingest/ui_catalog.json
 ```
 
 You can also invoke the module directly with `uv run python -m reality_check.cli_app ingest`.
@@ -104,7 +104,7 @@ The ingestion pipeline enforces idempotency across repeated runs and tracks remo
 ```bash
 uv run reality-check ingest \
   --db /tmp/reality-check-demo.lbdb \
-  --openapi examples/ecommerce/orders_catalog_api_v2.yaml
+  --openapi examples/ecommerce/ingest/orders_catalog_api_v2.yaml
 ```
 
 2. Inspect `deprecated_endpoints` in the JSON report.
@@ -137,9 +137,9 @@ llama-server -m /path/to/chat-model.gguf --port 8080
 ```bash
 uv run reality-check ingest \
   --db /tmp/reality-check-demo.lbdb \
-  --domain examples/ecommerce/domain_model.yaml \
-  --openapi examples/ecommerce/orders_catalog_api.yaml \
-  --ui-catalog examples/ecommerce/ui_catalog.json \
+  --domain examples/ecommerce/ingest/domain_model.yaml \
+  --openapi examples/ecommerce/ingest/orders_catalog_api.yaml \
+  --ui-catalog examples/ecommerce/ingest/ui_catalog.json \
   --enable-embeddings \
   --enable-stage2 \
   --embedding-url http://localhost:8081 \
@@ -168,11 +168,11 @@ with create_knowledge_graph_session("/tmp/reality-check-demo.lbdb") as session:
             files=(
                 ArtifactFileSpec(
                     ArtifactKind.STANDARD_VOCAB,
-                    "examples/ecommerce/schema_org_ecommerce.jsonld",
+                    "examples/ecommerce/ingest/schema_org_ecommerce.jsonld",
                 ),
                 ArtifactFileSpec(
                     ArtifactKind.DOMAIN_MODEL,
-                    "examples/ecommerce/domain_model.yaml",
+                    "examples/ecommerce/ingest/domain_model.yaml",
                 ),
             )
         )

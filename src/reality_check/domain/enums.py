@@ -16,6 +16,22 @@ class NodeType(StrEnum):
     UI_COMPONENT = "UIComponent"
 
 
+class GraphPlane(StrEnum):
+    DOMAIN = "domain"
+    TECHNICAL = "technical"
+
+
+DOMAIN_PLANE_NODE_TYPES: frozenset[NodeType] = frozenset(
+    {
+        NodeType.DOMAIN_ENTITY,
+        NodeType.ATTRIBUTE,
+        NodeType.TERM_ALIAS,
+        NodeType.BUSINESS_RULE,
+        NodeType.STANDARD_CONCEPT,
+    }
+)
+
+
 SEARCHABLE_NODE_TYPES: frozenset[NodeType] = frozenset(
     {
         NodeType.DOMAIN_ENTITY,

@@ -2,8 +2,14 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Protocol
 
+from reality_check.domain.assessment import (
+    LlmAssessmentDraft,
+    RequirementInput,
+    RetrievedGraphContext,
+)
 from reality_check.domain.edges import CandidateLink, CrossLayerKey, GraphEdge
 from reality_check.domain.enums import ArtifactKind, EdgeType, NodeType
 from reality_check.domain.nodes import (
@@ -104,6 +110,24 @@ class SourceReader(Protocol):
     def read_text(self, path: str) -> str: ...
 
 
+class GraphReadRepository(Protocol):
+    """Read-only subset of knowledge-graph storage used by GraphRAG web services."""
+
+    def load_all_nodes_and_edges(
+        self,
+    ) -> tuple[tuple[GraphNode, ...], tuple[GraphEdge, ...]]: ...
+
+    def get_node(self, node_id: str) -> GraphNode | None: ...
+
+    def traverse(self, query: TraversalQuery) -> TraversalResult: ...
+
+    def load_embeddings(
+        self,
+        node_types: tuple[NodeType, ...],
+        include_deprecated: bool = False,
+    ) -> tuple[StoredEmbedding, ...]: ...
+
+
 class KnowledgeGraphRepository(Protocol):
     def load_reference_index(self) -> ReferenceIndex: ...
 
@@ -142,3 +166,28 @@ class LinkInferenceProvider(Protocol):
     def model_name(self) -> str: ...
 
     def propose_links(self, context: LinkingContext) -> tuple[CandidateLink, ...]: ...
+
+
+class AssessmentProviderErrorCode(StrEnum):
+    LLM_UNAVAILABLE = "LLM_UNAVAILABLE"
+    LLM_TIMEOUT = "LLM_TIMEOUT"
+    LLM_INVALID_RESPONSE = "LLM_INVALID_RESPONSE"
+
+
+class AssessmentProviderError(RuntimeError):
+    """Typed application-layer error raised by LLM or embedding boundary adapters."""
+
+    def __init__(self, code: AssessmentProviderErrorCode, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class RequirementAssessmentLlmProvider(Protocol):
+    @property
+    def model_name(self) -> str: ...
+
+    def assess_requirement(
+        self,
+        requirement: RequirementInput,
+        graph_context: RetrievedGraphContext | None,
+    ) -> LlmAssessmentDraft: ...

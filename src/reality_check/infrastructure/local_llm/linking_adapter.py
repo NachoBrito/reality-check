@@ -6,7 +6,11 @@ import math
 from reality_check.application.ports import LinkingContext
 from reality_check.domain.edges import CandidateLink
 from reality_check.domain.enums import STAGE2_ALLOWED_EDGE_TYPES, CoverageLevel, EdgeType
-from reality_check.infrastructure.local_llm.client import LocalLlmClient, LocalLlmClientError
+from reality_check.infrastructure.local_llm.client import (
+    LocalLlmClient,
+    LocalLlmClientError,
+    extract_chat_choice_content,
+)
 
 SYSTEM_PROMPT = (
     "You propose cross-layer links between unmapped technical artifacts and canonical "
@@ -131,20 +135,6 @@ def _parse_single_candidate(raw_item: object) -> CandidateLink | None:
         return None
 
 
-def _extract_choice_content(response: dict[str, object]) -> str:
-    choices = response.get("choices")
-    if not isinstance(choices, list) or not choices:
-        msg = "Local /v1/chat/completions response missing non-empty 'choices' list."
-        raise LocalLlmClientError(msg)
-    first = choices[0]
-    message = first.get("message") if isinstance(first, dict) else None
-    content = message.get("content") if isinstance(message, dict) else None
-    if not isinstance(content, str):
-        msg = "Local /v1/chat/completions response missing 'choices[0].message.content' string."
-        raise LocalLlmClientError(msg)
-    return content
-
-
 class OpenAICompatibleLinkInferenceAdapter:
     """Proposes bounded Stage 2 unverified links via POST /v1/chat/completions."""
 
@@ -181,7 +171,7 @@ class OpenAICompatibleLinkInferenceAdapter:
                 ],
             },
         )
-        content = _extract_choice_content(response)
+        content = extract_chat_choice_content(response)
         try:
             decoded: object = json.loads(content)
         except json.JSONDecodeError as exc:

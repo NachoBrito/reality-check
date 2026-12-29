@@ -13,6 +13,25 @@ class LocalLlmClientError(RuntimeError):
     """Raised on local model server network, timeout, HTTP, or JSON response errors."""
 
 
+class LocalLlmTimeoutError(LocalLlmClientError):
+    """Raised when a local model server request exceeds the configured timeout."""
+
+
+def extract_chat_choice_content(response: dict[str, object]) -> str:
+    """Extract choices[0].message.content from an OpenAI-compatible chat completion response."""
+    choices = response.get("choices")
+    if not isinstance(choices, list) or not choices:
+        msg = "Local /v1/chat/completions response missing non-empty 'choices' list."
+        raise LocalLlmClientError(msg)
+    first = choices[0]
+    message = first.get("message") if isinstance(first, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if not isinstance(content, str):
+        msg = "Local /v1/chat/completions response missing 'choices[0].message.content' string."
+        raise LocalLlmClientError(msg)
+    return content
+
+
 def _validate_base_url(base_url: str) -> str:
     parsed = urllib.parse.urlparse(base_url.strip())
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -36,7 +55,19 @@ def _default_transport(
     try:
         with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:  # noqa: S310 - scheme validated as http/https
             raw = resp.read().decode("utf-8")
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except TimeoutError as exc:
+        msg = f"Local model server request to '{url}' timed out after {timeout_seconds}s: {exc}"
+        raise LocalLlmTimeoutError(msg) from exc
+    except urllib.error.URLError as exc:
+        if isinstance(exc.reason, TimeoutError):
+            msg = (
+                f"Local model server request to '{url}' timed out after {timeout_seconds}s: "
+                f"{exc.reason}"
+            )
+            raise LocalLlmTimeoutError(msg) from exc
+        msg = f"Local model server request to '{url}' failed: {exc}"
+        raise LocalLlmClientError(msg) from exc
+    except OSError as exc:
         msg = f"Local model server request to '{url}' failed: {exc}"
         raise LocalLlmClientError(msg) from exc
 
