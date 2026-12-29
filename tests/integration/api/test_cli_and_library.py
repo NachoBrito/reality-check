@@ -70,6 +70,14 @@ def test_parse_cli_args_collects_repeatable_sources_and_flags() -> None:
     assert opts.provider.provider_url == "http://127.0.0.1:8080"
     assert opts.provider.embedding_url == "http://127.0.0.1:8081"
     assert opts.provider.llm_url == "http://127.0.0.1:8082"
+    assert opts.provider.provider_timeout == 120.0
+
+    custom_timeout = parse_cli_args(["ingest", "--db", "graph.lbdb", "--provider-timeout", "240"])
+    assert custom_timeout.provider.provider_timeout == 240.0
+    custom_timeout = parse_cli_args(
+        ["ingest", "--db", "graph.lbdb", "--provider-timeout", "240"]
+    )
+    assert custom_timeout.provider.provider_timeout == 240.0
 
 
 def test_run_cli_emits_json_and_deterministic_exit_codes() -> None:

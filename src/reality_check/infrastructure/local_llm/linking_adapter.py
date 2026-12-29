@@ -10,8 +10,16 @@ from reality_check.infrastructure.local_llm.client import LocalLlmClient, LocalL
 
 SYSTEM_PROMPT = (
     "You propose cross-layer links between unmapped technical artifacts and canonical "
-    "e-commerce domain entities/attributes. Return ONLY JSON of the form: "
-    '{"candidates": [{"edge_type": "IMPLEMENTS|MAPS_TO|READS|WRITES|RENDERS", '
+    "e-commerce domain concepts using ONLY exact node_id strings from the provided JSON. "
+    "Allowed edge_type pairings (source_id -> target_id): "
+    "IMPLEMENTS: unmapped_dtos (dto:...) -> domain_entities (entity:...), requires coverage "
+    "('full' or 'partial'); "
+    "MAPS_TO: unmapped_properties (prop:...) -> attributes (attr:...) ONLY, never entity:...; "
+    "READS or WRITES: unmapped_endpoints (endpoint:...) -> domain_entities (entity:...), "
+    "requires operation; "
+    "RENDERS: unmapped_ui_components (ui:...) -> domain_entities (entity:...). "
+    "Omit unrelated or weak artifacts; return an empty list if no valid match exists. "
+    'Return ONLY JSON: {"candidates": [{"edge_type": "IMPLEMENTS|MAPS_TO|READS|WRITES|RENDERS", '
     '"source_id": "...", "target_id": "...", "confidence": 0.0-1.0, '
     '"coverage": "full|partial", "operation": "..."}]}.'
 )

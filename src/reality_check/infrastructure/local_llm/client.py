@@ -58,7 +58,7 @@ class LocalLlmClient:
     def __init__(
         self,
         base_url: str = "http://localhost:8080",
-        timeout_seconds: float = 30.0,
+        timeout_seconds: float = 120.0,
         transport: JsonTransport | None = None,
     ) -> None:
         if timeout_seconds <= 0:

@@ -207,7 +207,7 @@ Always use the context manager (`with ... as session`) to close the LadybugDB co
 | `--llm-url URL` | No | No | `None` | Dedicated base URL for `POST /v1/chat/completions`. |
 | `--embedding-model NAME` | No | No | `default` | Model name sent to `/v1/embeddings`. |
 | `--llm-model NAME` | No | No | `default` | Model name sent to `/v1/chat/completions`. |
-| `--provider-timeout SECONDS` | No | No | `30.0` | Request timeout in seconds for local model calls. |
+| `--provider-timeout SECONDS` | No | No | `120.0` | Request timeout in seconds for local model calls. |
 
 ## Exit Codes and Troubleshooting
 

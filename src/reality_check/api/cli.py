@@ -28,7 +28,7 @@ class ProviderSettings:
     llm_url: str | None = None
     embedding_model: str = "default"
     llm_model: str = "default"
-    provider_timeout: float = 30.0
+    provider_timeout: float = 120.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
     ingest.add_argument("--llm-url", default=None)
     ingest.add_argument("--embedding-model", default="default")
     ingest.add_argument("--llm-model", default="default")
-    ingest.add_argument("--provider-timeout", type=float, default=30.0)
+    ingest.add_argument("--provider-timeout", type=float, default=120.0)
     return parser
 
 

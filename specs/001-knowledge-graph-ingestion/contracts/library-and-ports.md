@@ -118,4 +118,4 @@ Compatible with `llama.cpp` (`llama-server`), Ollama, LM Studio, and vLLM:
 
 - **Embeddings**: `POST <embedding_url>/v1/embeddings` with `{"model": <embedding_model>, "input": [...]}` → parses `{"data": [{"index": i, "embedding": [...]}]}` sorted by `index`.
 - **Stage 2 Assisted Linking**: `POST <llm_url>/v1/chat/completions` with `{"model": <llm_model>, "temperature": 0.0, "response_format": {"type": "json_object"}, "messages": [...]}` → extracts `choices[0].message.content` JSON `{"candidates": [{"edge_type": ..., "source_id": ..., "target_id": ..., "confidence": ..., "operation": ..., "coverage": ...}]}` and discards invalid entries before returning `tuple[CandidateLink, ...]`.
-- **Bounds**: Explicit `timeout_seconds` (default `30.0`), `max_items_per_batch` (default `50`), no infinite retries.
+- **Bounds**: Explicit `timeout_seconds` (default `120.0`), `max_items_per_batch` (default `50`), no infinite retries.

@@ -146,3 +146,39 @@ def test_openai_compatible_linking_adapter_uses_chat_completions_json_mode() -> 
     empty_choices = LocalLlmClient(transport=lambda _u, _p, _t: {"choices": []})
     with pytest.raises(LocalLlmClientError, match="choices"):
         OpenAICompatibleLinkInferenceAdapter(empty_choices).propose_links(context)
+
+
+def test_stage2_prompt_specifies_edge_type_pairings_and_client_default_timeout() -> None:
+    seen_timeouts: list[float] = []
+    seen_messages: list[object] = []
+
+    def fake_transport(_url: str, payload: dict[str, object], timeout: float) -> dict[str, object]:
+        seen_timeouts.append(timeout)
+        seen_messages.append(payload.get("messages"))
+        return {"choices": [{"message": {"role": "assistant", "content": '{"candidates": []}'}}]}
+
+    client = LocalLlmClient(transport=fake_transport)
+    adapter = OpenAICompatibleLinkInferenceAdapter(client)
+    context = LinkingContext(
+        domain_entities=(DomainEntity("entity:Product", "e1", "Product", "Item", "Catalog"),),
+        attributes=(Attribute("attr:Product:sku", "a1", "Product", "sku", "string", True, ""),),
+        unmapped_dtos=(),
+        unmapped_properties=(),
+        unmapped_endpoints=(),
+        unmapped_ui_components=(),
+    )
+
+    assert adapter.propose_links(context) == ()
+    assert seen_timeouts == [120.0]
+
+    messages = seen_messages[0]
+    assert isinstance(messages, list)
+    system_content = messages[0]["content"]
+    assert "unmapped_dtos" in system_content
+    assert "unmapped_properties" in system_content
+    assert "attributes" in system_content
+    assert "unmapped_endpoints" in system_content
+    assert "unmapped_ui_components" in system_content
+    assert "domain_entities" in system_content
+    assert "attr:" in system_content
+    assert "entity:" in system_content

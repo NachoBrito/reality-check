@@ -51,7 +51,7 @@
   - Satisfies Q3 (`FR-017`) and works natively with **`llama.cpp` (`llama-server`)**—including split-port setups where a dedicated `llama-server --embedding` instance runs alongside a chat `llama-server` instance—while remaining compatible with Ollama, LM Studio, and vLLM (all of which expose `/v1/embeddings` and `/v1/chat/completions`).
   - Deterministic ingestion runs completely offline and model-free by default; users opt in via explicit CLI flags (`--enable-embeddings`, `--enable-stage2`, `--provider-url`, `--embedding-url`, `--llm-url`, `--embedding-model`, `--llm-model`) or programmatic configuration.
   - Zero external HTTP or LLM SDK dependencies (`httpx`, `openai`, `ollama`, `requests` not required).
-  - Satisfies Constitution Principle 7: all stochastic model calls are isolated in `infrastructure/`, bounded by explicit timeout (default `30s`), max items per batch (`50`), and strict output validation before constructing immutable `domain/` objects (`CandidateLink`).
+  - Satisfies Constitution Principle 7: all stochastic model calls are isolated in `infrastructure/`, bounded by explicit timeout (default `120s`), max items per batch (`50`), and strict output validation before constructing immutable `domain/` objects (`CandidateLink`).
   - Offline testability (Constitution Principle 9): `tests/unit/` uses pure in-memory fake providers; `tests/integration/` tests the `local_llm` adapters against an injected callable transport / mock response object with zero live network calls.
 - **Alternatives Considered**:
   - **Ollama-proprietary endpoints (`/api/embed`, `/api/chat`)**: Incompatible with `llama.cpp` (`llama-server`), which exposes OpenAI-compatible `/v1/*` endpoints.

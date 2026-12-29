@@ -29,7 +29,7 @@ uv run python -m reality_check.cli_app ingest [OPTIONS]
 | `--llm-url URL` | No | No | `None` | Optional dedicated base URL for `/v1/chat/completions` (useful for running a separate chat `llama-server` instance). |
 | `--embedding-model NAME` | No | No | `default` | Embedding model identifier sent to `/v1/embeddings` (used only with `--enable-embeddings`). |
 | `--llm-model NAME` | No | No | `default` | Chat model identifier sent to `/v1/chat/completions` (used only with `--enable-stage2`). |
-| `--provider-timeout SECONDS` | No | No | `30.0` | Explicit timeout in seconds for local model server requests. |
+| `--provider-timeout SECONDS` | No | No | `120.0` | Explicit timeout in seconds for local model server requests. |
 
 *Validation*: At least one input artifact (`--domain`, `--openapi`, `--ui-catalog`, or `--standard-vocab`) MUST be provided; otherwise the CLI exits with code `2`.
 
