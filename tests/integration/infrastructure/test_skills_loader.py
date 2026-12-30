@@ -127,6 +127,10 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     assert "Keep `verified_only` set to `false` when the user asks which links are verified" in (
         doc.instructions
     )
+    assert (
+        "Keep `include_deprecated` set to `true` when the user asks which endpoints are deprecated."
+        in doc.instructions
+    )
     assert "service outage" in doc.instructions
     assert (
         "Do not guess entities, endpoints, rules, deprecation flags, or confidence scores."
