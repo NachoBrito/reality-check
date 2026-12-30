@@ -36,6 +36,7 @@ DEFAULT_DATASET_PATH: Path = Path(__file__).parent / "datasets" / "domain_explor
 DEFAULT_LLM_BASE_URL = "http://localhost:8080"
 DEFAULT_LLM_MODEL = "default"
 DEFAULT_LLM_TIMEOUT_SECONDS = 300.0
+DEFAULT_TURN_TIMEOUT_SECONDS = 900.0
 EVAL_MAX_HISTORY_MESSAGES = 100
 
 
@@ -152,6 +153,12 @@ def create_agent_for_eval(
     resolved_config = config or EvalRunConfig()
     timeout_raw = os.environ.get("LLM_TIMEOUT_SECONDS")
     timeout_seconds = float(timeout_raw) if timeout_raw else DEFAULT_LLM_TIMEOUT_SECONDS
+    turn_timeout_raw = os.environ.get("LLM_TURN_TIMEOUT_SECONDS")
+    turn_timeout_seconds = (
+        float(turn_timeout_raw)
+        if turn_timeout_raw
+        else max(timeout_seconds * 3.0, DEFAULT_TURN_TIMEOUT_SECONDS)
+    )
 
     provider = llm_provider
     if provider is None:
@@ -173,7 +180,7 @@ def create_agent_for_eval(
         mcp_clients=(client,),
         skill_repository=skill_repo,
         bounds=AgentTurnBounds(
-            turn_timeout_seconds=timeout_seconds,
+            turn_timeout_seconds=turn_timeout_seconds,
             max_history_messages=EVAL_MAX_HISTORY_MESSAGES,
         ),
     )
@@ -300,6 +307,8 @@ async def run_flow_case(
 
 __all__ = [
     "DEFAULT_DATASET_PATH",
+    "DEFAULT_LLM_TIMEOUT_SECONDS",
+    "DEFAULT_TURN_TIMEOUT_SECONDS",
     "DOMAIN_TOOLS",
     "AgentAdapter",
     "DomainToolCall",

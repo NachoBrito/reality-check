@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import evals.harness as eval_harness
 import pytest
 import yaml
 from evals.adapter import DomainToolCall, EvalRunConfig, FlowRunResult, TurnResult
@@ -28,6 +29,8 @@ from evals.evaluators.llm_judge import (
 )
 from evals.fakes import FakeKnowledgeGraphMcpClient
 from evals.harness import (
+    DEFAULT_LLM_TIMEOUT_SECONDS,
+    DEFAULT_TURN_TIMEOUT_SECONDS,
     DOMAIN_TOOLS,
     RealityCheckAgentAdapter,
     create_agent_for_eval,
@@ -38,6 +41,7 @@ from evals.harness import (
 
 from reality_check.application.ports import ChatModelTurnResult, McpServerClient
 from reality_check.domain.chat import ChatToolCall
+from reality_check.infrastructure.local_llm.client import LocalLlmClient
 from tests.unit.application.fakes import FakeAgentChatLlmProvider
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -290,6 +294,36 @@ def test_format_conversation_turn_trajectory_and_url_helpers() -> None:
     assert normalize_llm_base_url("http://localhost:8080") == "http://localhost:8080"
     assert normalize_judge_base_url("http://localhost:8080") == "http://localhost:8080/v1"
     assert normalize_judge_base_url("http://localhost:8080/v1/") == "http://localhost:8080/v1"
+
+
+def test_create_agent_for_eval_decouples_turn_and_request_timeouts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_request_timeouts: list[float] = []
+
+    def _capture_client(*, base_url: str, timeout_seconds: float) -> LocalLlmClient:
+        captured_request_timeouts.append(timeout_seconds)
+        return LocalLlmClient(base_url=base_url, timeout_seconds=timeout_seconds)
+
+    monkeypatch.setattr(eval_harness, "LocalLlmClient", _capture_client)
+    monkeypatch.delenv("LLM_TIMEOUT_SECONDS", raising=False)
+    monkeypatch.delenv("LLM_TURN_TIMEOUT_SECONDS", raising=False)
+
+    with FakeKnowledgeGraphMcpClient() as fake_client:
+        default_agent = create_agent_for_eval(client=fake_client)
+        assert captured_request_timeouts[-1] == DEFAULT_LLM_TIMEOUT_SECONDS
+        assert default_agent.bounds.turn_timeout_seconds == DEFAULT_TURN_TIMEOUT_SECONDS
+
+        monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "400")
+        scaled_agent = create_agent_for_eval(client=fake_client)
+        assert captured_request_timeouts[-1] == 400.0
+        assert scaled_agent.bounds.turn_timeout_seconds == 1200.0
+
+        monkeypatch.setenv("LLM_TIMEOUT_SECONDS", "120")
+        monkeypatch.setenv("LLM_TURN_TIMEOUT_SECONDS", "450")
+        override_agent = create_agent_for_eval(client=fake_client)
+        assert captured_request_timeouts[-1] == 120.0
+        assert override_agent.bounds.turn_timeout_seconds == 450.0
 
 
 def test_trajectory_quality_template_distinguishes_skill_activation_and_rubric_checklist() -> None:
