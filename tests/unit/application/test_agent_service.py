@@ -4,7 +4,10 @@ import logging
 
 import pytest
 
-from reality_check.application.agent_service import AgentChatService
+from reality_check.application.agent_service import (
+    AgentChatService,
+    _compact_tool_output_for_llm,
+)
 from reality_check.application.mcp_graph_service import (
     InProcessKnowledgeGraphMcpClient,
     KnowledgeGraphMcpService,
@@ -17,8 +20,16 @@ from reality_check.domain.chat import (
     ChatToolCall,
     UserChatPrompt,
 )
+from reality_check.domain.edges import GraphEdge
+from reality_check.domain.enums import EdgeType, LifecycleStatus
 from reality_check.domain.mcp import McpToolCallResult, McpToolDefinition
-from reality_check.domain.nodes import DomainEntity
+from reality_check.domain.nodes import (
+    Attribute,
+    DomainEntity,
+    Endpoint,
+    TermAlias,
+    UIComponent,
+)
 from reality_check.domain.skills import AgentSkillDocument, AgentSkillMetadata
 from tests.unit.application.fakes import (
     FakeAgentChatLlmProvider,
@@ -702,3 +713,298 @@ def test_agent_continues_length_truncated_final_reply() -> None:
         is_cancelled=lambda: False,
     )
     assert outcome_empty.response_text == "Partial answer."
+
+
+def _make_rich_kg_client() -> InProcessKnowledgeGraphMcpClient:
+    repo = InMemoryKnowledgeGraphRepository()
+    repo.nodes["entity:Product"] = DomainEntity(
+        node_id="entity:Product",
+        entity_id="ent_product",
+        canonical_name="Product",
+        bounded_context="Catalog",
+        description="Sellable catalog item.",
+    )
+    repo.nodes["attr:Product:sku"] = Attribute(
+        node_id="attr:Product:sku",
+        attribute_id="attr_sku",
+        entity_canonical_name="Product",
+        name="sku",
+        data_type="string",
+        required=True,
+        description="Stock keeping unit code.",
+    )
+    repo.nodes["alias:PRD:item"] = TermAlias(
+        node_id="alias:PRD:item",
+        term="item",
+        context="PRD",
+        source="glossary-v1",
+    )
+    repo.nodes["endpoint:Catalog:legacyProduct"] = Endpoint(
+        node_id="endpoint:Catalog:legacyProduct",
+        service_name="Catalog",
+        operation_id="legacyProduct",
+        method="GET",
+        path="/legacy/products/{id}",
+        summary="Legacy endpoint summary",
+        description="Deprecated product lookup.",
+        status=LifecycleStatus.DEPRECATED,
+    )
+    repo.nodes["ui:@acme/ui:PromoBanner"] = UIComponent(
+        node_id="ui:@acme/ui:PromoBanner",
+        component_name="PromoBanner",
+        library_path="@acme/ui",
+        description="Promotional banner.",
+        props_schema='{"type":"object","properties":{"headline":{"type":"string"}}}',
+    )
+    edges = (
+        GraphEdge(
+            edge_id="edge:HAS_ATTRIBUTE:entity:Product->attr:Product:sku:",
+            edge_type=EdgeType.HAS_ATTRIBUTE,
+            source_id="entity:Product",
+            target_id="attr:Product:sku",
+        ),
+        GraphEdge(
+            edge_id="edge:REFERS_TO:alias:PRD:item->entity:Product:",
+            edge_type=EdgeType.REFERS_TO,
+            source_id="alias:PRD:item",
+            target_id="entity:Product",
+            confidence=0.92,
+        ),
+        GraphEdge(
+            edge_id="edge:READS:endpoint:Catalog:legacyProduct->entity:Product:",
+            edge_type=EdgeType.READS,
+            source_id="endpoint:Catalog:legacyProduct",
+            target_id="entity:Product",
+            verified=True,
+            operation="get",
+        ),
+        GraphEdge(
+            edge_id="edge:RENDERS:ui:@acme/ui:PromoBanner->entity:Product:",
+            edge_type=EdgeType.RENDERS,
+            source_id="ui:@acme/ui:PromoBanner",
+            target_id="entity:Product",
+            verified=False,
+            confidence=0.5,
+        ),
+    )
+    for edge in edges:
+        repo.edges[edge.edge_id] = edge
+    return InProcessKnowledgeGraphMcpClient(KnowledgeGraphMcpService(repository=repo))
+
+
+def test_compact_tool_output_handles_non_json_and_preserves_meaningful_fields() -> None:
+    import json  # noqa: PLC0415
+
+    assert _compact_tool_output_for_llm("Node 'entity:Invoice' not found.") == (
+        "Node 'entity:Invoice' not found."
+    )
+    assert _compact_tool_output_for_llm("[1, 2, 3]") == "[1, 2, 3]"
+
+    raw_payload = json.dumps(
+        {
+            "evidence": {"node_ids": ["n1"], "edge_ids": ["e1"]},
+            "edges": ["raw-entry", {"custom": 1}],
+            "nodes": [
+                "raw-node",
+                {"custom": 2},
+                {
+                    "id": "attr:Product:subtitle",
+                    "node_type": "Attribute",
+                    "plane": "domain",
+                    "label": "Product.subtitle",
+                    "has_embedding": False,
+                    "status": None,
+                    "properties": {
+                        "attribute_id": "attr_sub",
+                        "name": "subtitle",
+                        "required": False,
+                        "rank": 0,
+                        "summary": "Keep summary when description is absent",
+                        "description": "",
+                        "empty_list": [],
+                        "empty_dict": {},
+                        "null_val": None,
+                    },
+                },
+            ],
+            "hits": ["raw-hit", {"score": 1.0}],
+            "matches": ["raw-match", {"confidence": 0.9}],
+        }
+    )
+    compacted = json.loads(_compact_tool_output_for_llm(raw_payload))
+    assert "evidence" not in compacted
+    assert compacted["edges"] == ["raw-entry", {"custom": 1}]
+    assert compacted["hits"] == ["raw-hit", {"score": 1.0}]
+    assert compacted["matches"] == ["raw-match", {"confidence": 0.9}]
+    attr_node = compacted["nodes"][2]
+    assert "has_embedding" not in attr_node
+    assert "plane" not in attr_node
+    assert "status" not in attr_node
+    assert attr_node["properties"] == {
+        "name": "subtitle",
+        "required": False,
+        "rank": 0,
+        "summary": "Keep summary when description is absent",
+    }
+
+
+def test_agent_compacts_overview_search_alias_and_node_payloads_for_llm() -> None:
+    import json  # noqa: PLC0415
+
+    llm = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall("c1", "kg_get_overview", "{}"),
+                        ChatToolCall("c2", "kg_search_nodes", '{"query": "Product"}'),
+                        ChatToolCall("c3", "kg_resolve_alias", '{"term": "item"}'),
+                        ChatToolCall(
+                            "c4",
+                            "kg_get_node",
+                            '{"node_id": "endpoint:Catalog:legacyProduct"}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (("Summary ready.",), ChatModelTurnResult(text="Summary ready.")),
+        )
+    )
+    service = AgentChatService(llm_provider=llm, mcp_clients=(_make_rich_kg_client(),))
+    outcome = service.run_turn(
+        prompt=UserChatPrompt(message="Inspect catalog", turn_id="t-compact-meta"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    tool_msgs = [m for m in llm.calls[1][0] if m.role.value == "tool"]
+
+    overview = json.loads(tool_msgs[0].content)
+    assert "evidence" not in overview
+    assert overview["summary"]["total_nodes"] == 5
+    assert overview["summary"]["nodes_by_plane"] == {"domain": 3, "technical": 2}
+    assert overview["summary"]["cross_layer_edges"] == {"verified": 1, "unverified": 1}
+
+    search = json.loads(tool_msgs[1].content)
+    assert "evidence" not in search
+    first_hit_node = search["hits"][0]["node"]
+    assert "has_embedding" not in first_hit_node
+    assert "plane" not in first_hit_node
+
+    alias = json.loads(tool_msgs[2].content)
+    assert "evidence" not in alias
+    match = alias["matches"][0]
+    assert match["confidence"] == 0.92
+    assert match["alias"]["properties"] == {
+        "context": "PRD",
+        "source": "glossary-v1",
+        "term": "item",
+    }
+    assert "entity_id" not in match["entity"]["properties"]
+
+    node_detail = json.loads(tool_msgs[3].content)
+    assert "evidence" not in node_detail
+    assert node_detail["node"]["status"] == "deprecated"
+    assert "summary" not in node_detail["node"]["properties"]
+    assert node_detail["node"]["properties"]["method"] == "GET"
+    assert node_detail["node"]["properties"]["path"] == "/legacy/products/{id}"
+    assert "id" not in node_detail["incident_edges"][0]
+    assert "has_embedding" not in node_detail["neighbor_nodes"][0]
+    assert "endpoint:Catalog:legacyProduct" in outcome.graph_evidence.node_ids
+    assert (
+        "edge:READS:endpoint:Catalog:legacyProduct->entity:Product:"
+        in outcome.graph_evidence.edge_ids
+    )
+
+
+def test_agent_compacts_traverse_payload_while_preserving_facts_and_full_evidence() -> None:
+    import json  # noqa: PLC0415
+
+    llm = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            "c1",
+                            "kg_traverse_neighborhood",
+                            '{"start_node_ids": ["entity:Product"]}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (("Mapped Product.",), ChatModelTurnResult(text="Mapped Product.")),
+        )
+    )
+    service = AgentChatService(llm_provider=llm, mcp_clients=(_make_rich_kg_client(),))
+    outcome = service.run_turn(
+        prompt=UserChatPrompt(message="Map Product", turn_id="t-compact-trav"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    raw_tool_content = next(m.content for m in llm.calls[1][0] if m.role.value == "tool")
+    assert '": ' not in raw_tool_content
+    payload = json.loads(raw_tool_content)
+
+    assert "evidence" not in payload
+    assert payload["returned_attributes"] == ["Product.sku"]
+    assert "returned_node_types" in payload
+    assert "next_step" in payload
+    assert payload["inferred_edges"] == [
+        {
+            "edge_type": "RENDERS",
+            "source": "ui:@acme/ui:PromoBanner",
+            "target": "entity:Product",
+            "confidence": 0.5,
+        }
+    ]
+
+    for edge in payload["edges"]:
+        assert "id" not in edge
+        assert all(val is not None for val in edge.values())
+        if "properties" in edge:
+            assert edge["properties"]
+
+    inferred_edge = next(e for e in payload["edges"] if e["edge_type"] == "RENDERS")
+    assert inferred_edge == {
+        "edge_type": "RENDERS",
+        "source": "ui:@acme/ui:PromoBanner",
+        "target": "entity:Product",
+        "verified": False,
+        "confidence": 0.5,
+    }
+    reads_edge = next(e for e in payload["edges"] if e["edge_type"] == "READS")
+    assert reads_edge["verified"] is True
+    assert reads_edge["properties"] == {"operation": "get"}
+
+    nodes_by_id = {node["id"]: node for node in payload["nodes"]}
+    for node in nodes_by_id.values():
+        assert "has_embedding" not in node
+        assert "plane" not in node
+    assert nodes_by_id["endpoint:Catalog:legacyProduct"]["status"] == "deprecated"
+    assert "props_schema" not in nodes_by_id["ui:@acme/ui:PromoBanner"]["properties"]
+    assert "attribute_id" not in nodes_by_id["attr:Product:sku"]["properties"]
+    assert nodes_by_id["attr:Product:sku"]["properties"]["required"] is True
+
+    assert outcome.graph_evidence == GraphEvidence(
+        node_ids=(
+            "alias:PRD:item",
+            "attr:Product:sku",
+            "endpoint:Catalog:legacyProduct",
+            "entity:Product",
+            "ui:@acme/ui:PromoBanner",
+        ),
+        edge_ids=(
+            "edge:HAS_ATTRIBUTE:entity:Product->attr:Product:sku:",
+            "edge:READS:endpoint:Catalog:legacyProduct->entity:Product:",
+            "edge:REFERS_TO:alias:PRD:item->entity:Product:",
+            "edge:RENDERS:ui:@acme/ui:PromoBanner->entity:Product:",
+        ),
+    )

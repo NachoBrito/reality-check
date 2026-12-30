@@ -4,7 +4,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from reality_check.application.ports import (
     AgentChatError,
@@ -124,6 +124,127 @@ def _try_decode_json_dict(raw: str) -> dict[str, object] | None:
     if not isinstance(decoded, dict):
         return None
     return {str(k): v for k, v in decoded.items()}
+
+
+_REDUNDANT_NODE_PROPERTY_KEYS: frozenset[str] = frozenset(
+    {
+        "attribute_id",
+        "canonical_name",
+        "component_id",
+        "component_name",
+        "concept_id",
+        "embedding_model",
+        "endpoint_id",
+        "entity_canonical_name",
+        "entity_id",
+        "json_schema",
+        "library_path",
+        "property_id",
+        "props_schema",
+        "rule_id",
+        "schema_dto_id",
+        "schema_id",
+        "schema_type",
+        "service_id",
+        "service_name",
+        "type_name",
+        "version",
+        "vocabulary",
+    }
+)
+_COMPACT_EDGE_LIST_KEYS: frozenset[str] = frozenset({"edges", "incident_edges", "inferred_edges"})
+_COMPACT_NODE_LIST_KEYS: frozenset[str] = frozenset({"nodes", "neighbor_nodes"})
+
+
+def _is_empty_json_value(value: object) -> bool:
+    if value is None:
+        return True
+    return isinstance(value, (str, list, dict)) and not value
+
+
+def _compact_edge_dict(raw: object) -> object:
+    if not isinstance(raw, dict) or not {"edge_type", "source", "target"}.issubset(raw):
+        return raw
+    edge: dict[str, object] = {
+        "edge_type": raw["edge_type"],
+        "source": raw["source"],
+        "target": raw["target"],
+    }
+    for key in ("verified", "confidence"):
+        value = raw.get(key)
+        if value is not None:
+            edge[key] = value
+    props = raw.get("properties")
+    if isinstance(props, dict) and props:
+        edge["properties"] = props
+    return edge
+
+
+def _compact_node_dict(raw: object) -> object:
+    if not isinstance(raw, dict) or not {"id", "node_type", "label"}.issubset(raw):
+        return raw
+    node: dict[str, object] = {
+        "id": raw["id"],
+        "node_type": raw["node_type"],
+        "label": raw["label"],
+    }
+    status = raw.get("status")
+    if status is not None:
+        node["status"] = status
+    props = raw.get("properties")
+    if isinstance(props, dict):
+        has_description = not _is_empty_json_value(props.get("description"))
+        compacted_props = {
+            str(key): val
+            for key, val in props.items()
+            if str(key) not in _REDUNDANT_NODE_PROPERTY_KEYS
+            and not _is_empty_json_value(val)
+            and not (str(key) == "summary" and has_description)
+        }
+        if compacted_props:
+            node["properties"] = compacted_props
+    return node
+
+
+def _compact_wrapped_nodes(items: Sequence[object], keys: tuple[str, ...]) -> list[object]:
+    compacted: list[object] = []
+    for item in items:
+        if not isinstance(item, dict):
+            compacted.append(item)
+            continue
+        entry = dict(item)
+        for key in keys:
+            if key in entry:
+                entry[key] = _compact_node_dict(entry[key])
+        compacted.append(entry)
+    return compacted
+
+
+def _compact_payload_field(key: str, value: object) -> object:
+    if key in _COMPACT_EDGE_LIST_KEYS and isinstance(value, list):
+        return [_compact_edge_dict(item) for item in value]
+    if key in _COMPACT_NODE_LIST_KEYS and isinstance(value, list):
+        return [_compact_node_dict(item) for item in value]
+    if key == "node" and isinstance(value, dict):
+        return _compact_node_dict(value)
+    if key == "hits" and isinstance(value, list):
+        return _compact_wrapped_nodes(value, ("node",))
+    if key == "matches" and isinstance(value, list):
+        return _compact_wrapped_nodes(value, ("alias", "entity"))
+    return value
+
+
+def _compact_tool_output_for_llm(raw_text: str) -> str:
+    """Compact JSON tool output for the model and preserve the tool contract."""
+    decoded = _try_decode_json_dict(raw_text)
+    if decoded is None:
+        return raw_text
+    compacted = {
+        key: _compact_payload_field(key, value)
+        for key, value in decoded.items()
+        if key != "evidence"
+    }
+    return json.dumps(compacted, separators=(",", ":"), sort_keys=False)
 
 
 def _build_skill_tool_definitions() -> tuple[McpToolDefinition, ...]:
@@ -469,8 +590,9 @@ class AgentChatService:
                 is_error=True,
             )
 
+        compacted_text = _compact_tool_output_for_llm(result.content_text)
         bounded_text, was_truncated = truncate_tool_output(
-            result.content_text,
+            compacted_text,
             self._bounds.max_tool_output_chars,
         )
         return McpToolCallResult(
