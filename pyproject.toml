@@ -17,6 +17,14 @@ dependencies = [
 reality-check = "reality_check.cli_app:main"
 
 [dependency-groups]
+eval = [
+    "agentevals>=0.0.9",
+    "arize-phoenix-evals>=3.10.0",
+    "openai>=1.0.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pyyaml>=6.0.3",
+]
 dev = [
     "import-linter>=2.1",
     "mutmut>=3.2",
@@ -159,6 +167,7 @@ pytest_add_cli_args_test_selection = ["tests/unit"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"
 addopts = [
     "--cov=reality_check",
     "--cov-branch",

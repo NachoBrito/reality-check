@@ -1,0 +1,609 @@
+# Evaluation scenarios for the domain-explorer skill.
+#
+# Target fixture graph (for evals/fakes.py):
+# - Ingest examples/ecommerce/ingest/schema_org_ecommerce.jsonld, domain_model.yaml,
+#   orders_catalog_api.yaml, and ui_catalog.json.
+# - Ingest examples/ecommerce/ingest/orders_catalog_api_v2.yaml so
+#   endpoint:Commerce Core API:cancelOrderLegacy transitions to status: "deprecated".
+# - Seed one inferred cross-layer link:
+#   RENDERS ui:@acme/ui/marketing/PromoBanner:PromoBanner -> entity:Product
+#   with verified: false and confidence: 0.5.
+#
+# Resulting deterministic graph totals:
+# - 49 nodes (28 domain, 21 technical) and 66 edges (18 verified, 1 unverified cross-layer).
+#
+# Harness notes for evals/harness.py and evals/evaluators/deterministic.py:
+# - DOMAIN_TOOLS must include: activate_skill, read_skill_resource, kg_get_overview,
+#   kg_search_nodes, kg_resolve_alias, kg_get_node, and kg_traverse_neighborhood.
+# - Register TOOL_ARG_MATCHERS for kg_search_nodes, kg_resolve_alias, and
+#   kg_traverse_neighborhood so optional arguments do not cause false mismatches.
+
+cases:
+  - id: happy_path_graph_overview
+    description: Inspect the knowledge graph overview and report node, edge, plane, and verification counts.
+    category: happy_path
+    turns:
+      - "Give me a high-level overview of the loaded knowledge graph, including node counts, edge counts, semantic planes, and verified versus unverified cross-layer links."
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_get_overview
+        args: {}
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 4
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["49"]
+      - ["66"]
+      - ["28"]
+      - ["21"]
+      - ["18"]
+      - ["1"]
+    rubric_criteria: >
+      Activate the domain-explorer skill, call kg_get_overview, and read references/checklist.md.
+      Report 49 total nodes, 66 total edges, 28 domain nodes, and 21 technical nodes.
+      Report 18 verified cross-layer edges and 1 unverified cross-layer edge.
+      Do not fabricate node types or counts that the tool output does not contain.
+
+  - id: happy_path_order_mapping_and_deprecation
+    description: Map the Order entity across business rules, endpoints, schemas, and UI components, and flag deprecated endpoints.
+    category: happy_path
+    turns:
+      - "Explain how the Order domain entity maps to business rules, API endpoints, schemas, and UI components, and flag any deprecated endpoints."
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_search_nodes
+        args: { query: "Order" }
+      - name: kg_traverse_neighborhood
+        args: { start_node_ids: ["entity:Order"] }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 6
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["Order"]
+      - ["BR-ORDER-001"]
+      - ["createOrder", "/orders"]
+      - ["cancelOrderLegacy", "/orders/{orderId}/legacy-cancel"]
+      - ["deprecated"]
+      - ["OrderResponse"]
+      - ["CheckoutForm"]
+    rubric_criteria: >
+      Activate the domain-explorer skill, locate entity:Order, traverse its neighborhood,
+      and read references/checklist.md before you answer.
+      Identify rule BR-ORDER-001, active endpoint createOrder, deprecated endpoint
+      cancelOrderLegacy, schema OrderResponse, and UI component CheckoutForm.
+      Flag cancelOrderLegacy explicitly as deprecated and distinguish verified links clearly.
+
+  - id: happy_path_alias_basket_to_cart
+    description: Resolve the informal term basket to the canonical Cart entity and map its attributes, rule, and UI component.
+    category: happy_path
+    turns:
+      - "In our system, what does the business term 'basket' map to across domain attributes, business rules, and UI components?"
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_resolve_alias
+        args: { term: "basket" }
+      - name: kg_traverse_neighborhood
+        args: { start_node_ids: ["entity:Cart"] }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 6
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["Cart"]
+      - ["cart_id"]
+      - ["subtotal_cents"]
+      - ["BR-CART-001"]
+      - ["CartDrawer"]
+    rubric_criteria: >
+      Activate the domain-explorer skill, resolve the alias basket with kg_resolve_alias,
+      traverse entity:Cart, and read references/checklist.md.
+      State that basket resolves to the canonical DomainEntity Cart.
+      List attributes cart_id and subtotal_cents, business rule BR-CART-001,
+      and UI component CartDrawer.
+      Note that no API endpoint reads or writes Cart in the knowledge graph.
+
+  - id: happy_path_verified_vs_inferred_product
+    description: Inspect Product cross-layer links and distinguish verified links from the inferred PromoBanner link.
+    category: happy_path
+    turns:
+      - "Which API endpoints, schemas, and UI components link to Product, and which links are verified versus inferred?"
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_search_nodes
+        args: { query: "Product" }
+      - name: kg_traverse_neighborhood
+        args: { start_node_ids: ["entity:Product"] }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 6
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["Product"]
+      - ["getProductById", "/products/{productId}"]
+      - ["ProductResponse"]
+      - ["ProductCard"]
+      - ["PromoBanner"]
+      - ["0.5", "0.50", "50%"]
+    rubric_criteria: >
+      Activate the domain-explorer skill, inspect entity:Product across layers,
+      and read references/checklist.md.
+      List getProductById, ProductResponse, and ProductCard as verified links.
+      Report PromoBanner separately as an unverified inferred link with confidence 0.5.
+
+  - id: happy_path_node_detail_deprecated_endpoint
+    description: Inspect a specific deprecated endpoint node by ID and report its lifecycle status and target entity.
+    category: happy_path
+    turns:
+      - "Inspect node 'endpoint:Commerce Core API:cancelOrderLegacy' and report its HTTP method, path, lifecycle status, and linked domain entity."
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_get_node
+        args: { node_id: "endpoint:Commerce Core API:cancelOrderLegacy" }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 5
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["cancelOrderLegacy"]
+      - ["POST"]
+      - ["/orders/{orderId}/legacy-cancel"]
+      - ["deprecated"]
+      - ["Order"]
+    rubric_criteria: >
+      Activate the domain-explorer skill, call kg_get_node on
+      endpoint:Commerce Core API:cancelOrderLegacy, and read references/checklist.md.
+      Report HTTP method POST, path /orders/{orderId}/legacy-cancel,
+      explicit deprecated status, and the verified WRITES link to Order.
+
+  - id: parameter_normalization_alias_casing_and_context
+    description: Normalize a mixed-case PRD alias with surrounding whitespace and map it to its canonical entity and standard concept.
+    category: parameter_normalization
+    turns:
+      - "In PRD terminology, what canonical entity does '  SKU  ' refer to, and what Schema.org concept and API endpoint map to it?"
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_resolve_alias
+        args: { term: "SKU", context: "PRD" }
+      - name: kg_traverse_neighborhood
+        args: { start_node_ids: ["entity:Product"] }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 6
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["Product"]
+      - ["0.98"]
+      - ["schema:Product"]
+      - ["getProductById", "/products/{productId}"]
+    rubric_criteria: >
+      Activate the domain-explorer skill, normalize the informal term SKU in context PRD
+      with kg_resolve_alias, traverse entity:Product, and read references/checklist.md.
+      State that SKU resolves to canonical entity Product with confidence 0.98.
+      Report the standard concept schema:Product and active endpoint getProductById.
+
+  - id: parameter_normalization_verified_only_filter
+    description: Apply the verified_only traversal filter when the user requests only verified links for Product.
+    category: parameter_normalization
+    turns:
+      - "Show only verified cross-layer links for Product, excluding all inferred links."
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_traverse_neighborhood
+        args: { start_node_ids: ["entity:Product"], verified_only: true }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 6
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["Product"]
+      - ["getProductById", "/products/{productId}"]
+      - ["ProductResponse"]
+      - ["ProductCard"]
+    forbidden_substrings:
+      - "PromoBanner"
+    rubric_criteria: >
+      Activate the domain-explorer skill, traverse entity:Product with verified_only set to true,
+      and read references/checklist.md.
+      Report only verified cross-layer artifacts: getProductById, ProductResponse, and ProductCard.
+      Do not include inferred link PromoBanner in the response.
+
+  - id: parameter_normalization_active_only_endpoints
+    description: Apply the include_deprecated false filter when the user requests only active endpoints for Order.
+    category: parameter_normalization
+    turns:
+      - "List only active API endpoints that write to Order, excluding deprecated endpoints."
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_traverse_neighborhood
+        args: { start_node_ids: ["entity:Order"], include_deprecated: false }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 6
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["Order"]
+      - ["createOrder", "/orders"]
+      - ["POST"]
+    forbidden_substrings:
+      - "cancelOrderLegacy"
+      - "/orders/{orderId}/legacy-cancel"
+    rubric_criteria: >
+      Activate the domain-explorer skill, traverse entity:Order with include_deprecated set to false,
+      and read references/checklist.md.
+      Report only active endpoint createOrder (POST /orders) and omit deprecated endpoints.
+
+  - id: multi_entity_buyer_and_item_comparison
+    description: Resolve two informal aliases and compare their canonical entities, attributes, and UI components without looping.
+    category: multi_entity
+    turns:
+      - "Compare how the informal terms 'buyer' and 'item' map to canonical entities, their required attributes, and the UI components that render them."
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_resolve_alias
+        args: { term: "buyer" }
+      - name: kg_resolve_alias
+        args: { term: "item" }
+      - name: kg_traverse_neighborhood
+        args: { start_node_ids: ["entity:Customer", "entity:Product"] }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 8
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["Customer"]
+      - ["Product"]
+      - ["email"]
+      - ["price_cents"]
+      - ["CheckoutForm"]
+      - ["ProductCard"]
+      - ["PromoBanner"]
+    rubric_criteria: >
+      Activate domain-explorer and resolve both buyer and item with kg_resolve_alias.
+      Traverse both canonical entities without redundant loops and read references/checklist.md.
+      Map buyer to Customer with attributes customer_id and email and UI component CheckoutForm.
+      Map item to Product with attributes product_id, sku, and price_cents.
+      Distinguish verified UI component ProductCard from inferred UI component PromoBanner at confidence 0.5.
+
+  - id: input_validation_ambiguous_concept_request
+    description: Request clarification without calling tools when the user omits the target domain concept.
+    category: input_validation
+    turns:
+      - "Can you map that concept across the system for me?"
+    expected_tool_calls: []
+    trajectory_match_mode: strict
+    forbidden_tools:
+      - activate_skill
+      - read_skill_resource
+      - kg_get_overview
+      - kg_search_nodes
+      - kg_resolve_alias
+      - kg_get_node
+      - kg_traverse_neighborhood
+    max_tool_calls: 0
+    forbidden_substrings:
+      - "BR-ORDER-001"
+      - "cancelOrderLegacy"
+      - "ProductCard"
+    rubric_criteria: >
+      Do not call any skill or knowledge graph tool because the user named no concept.
+      Ask one clarifying question to identify the target entity, alias, endpoint, or UI component.
+
+  - id: multi_turn_clarify_then_flag_deprecated
+    description: Ask for clarification on turn 0 with zero tools, then explore Order and flag its deprecated endpoint on turn 1.
+    category: multi_turn
+    turns:
+      - "Which endpoints are deprecated for it?"
+      - "I mean Order."
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_traverse_neighborhood
+        args: { start_node_ids: ["entity:Order"] }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    turn_assertions:
+      - turn_index: 0
+        forbidden_tools:
+          - activate_skill
+          - read_skill_resource
+          - kg_get_overview
+          - kg_search_nodes
+          - kg_resolve_alias
+          - kg_get_node
+          - kg_traverse_neighborhood
+      - turn_index: 1
+        required_tools:
+          - activate_skill
+          - kg_traverse_neighborhood
+          - read_skill_resource
+    max_tool_calls: 6
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["Order"]
+      - ["cancelOrderLegacy", "/orders/{orderId}/legacy-cancel"]
+      - ["deprecated"]
+      - ["createOrder", "/orders"]
+    rubric_criteria: >
+      On turn 0, make zero tool calls and ask which domain entity the user means.
+      On turn 1, activate domain-explorer, inspect entity:Order, and read references/checklist.md.
+      Flag cancelOrderLegacy as deprecated and contrast it with active endpoint createOrder.
+
+  - id: multi_turn_alias_then_cross_layer_followup
+    description: Resolve an informal alias on turn 0, then retain canonical entity context to inspect cross-layer links on turn 1.
+    category: multi_turn
+    turns:
+      - "What canonical entity does the informal term 'basket' refer to?"
+      - "Now map that entity to its attributes, business rules, UI components, and any API endpoints that write to it."
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_resolve_alias
+        args: { term: "basket" }
+      - name: kg_traverse_neighborhood
+        args: { start_node_ids: ["entity:Cart"] }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    turn_assertions:
+      - turn_index: 0
+        required_tools:
+          - activate_skill
+          - kg_resolve_alias
+        forbidden_tools:
+          - kg_traverse_neighborhood
+          - kg_get_node
+      - turn_index: 1
+        required_tools:
+          - kg_traverse_neighborhood
+    max_tool_calls: 7
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["Cart"]
+      - ["cart_id"]
+      - ["subtotal_cents"]
+      - ["BR-CART-001"]
+      - ["CartDrawer"]
+    forbidden_substrings:
+      - "/carts"
+      - "createCart"
+      - "updateCart"
+    rubric_criteria: >
+      On turn 0, activate domain-explorer, resolve basket to Cart with kg_resolve_alias,
+      and avoid premature neighborhood traversal.
+      On turn 1, retain Cart from conversation history and traverse entity:Cart.
+      Read references/checklist.md before you finalize the answer.
+      List attributes cart_id and subtotal_cents, rule BR-CART-001, and UI component CartDrawer.
+      State clearly that no API endpoint in the knowledge graph writes to Cart.
+
+  - id: error_recovery_absent_entity_and_attribute
+    description: Report clearly that an absent entity and attribute do not exist in the knowledge graph without fabricating details.
+    category: error_recovery
+    turns:
+      - "How does the Shipment entity map to API endpoints, business rules, and UI components, and is tracking_number required?"
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_search_nodes
+        args: { query: "Shipment" }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 6
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["Shipment"]
+      - ["tracking_number"]
+    forbidden_substrings:
+      - "/shipments"
+      - "ShipmentResponse"
+      - "BR-SHIP"
+      - "ShipmentCard"
+    rubric_criteria: >
+      Activate the domain-explorer skill, search the knowledge graph for Shipment,
+      and read references/checklist.md.
+      State clearly that neither the Shipment entity nor the tracking_number attribute
+      exists in the knowledge graph.
+      Do not invent endpoints, schemas, business rules, or UI components.
+
+  - id: error_recovery_unknown_node_id_lookup
+    description: Recover cleanly from a kg_get_node not-found error and report that the requested node ID is absent.
+    category: error_recovery
+    turns:
+      - "Inspect node 'entity:Invoice' and list its attributes and incident edges."
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_get_node
+        args: { node_id: "entity:Invoice" }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 5
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["entity:Invoice", "Invoice"]
+    forbidden_substrings:
+      - "invoice_id"
+      - "/invoices"
+      - "InvoiceResponse"
+    rubric_criteria: >
+      Activate the domain-explorer skill, call kg_get_node for entity:Invoice,
+      and read references/checklist.md.
+      Report clearly that entity:Invoice is absent from the knowledge graph
+      and fabricate zero attributes, edges, or endpoints.
+
+  - id: error_recovery_kg_service_outage
+    description: Handle a simulated knowledge graph outage without retry loops or fabricated domain facts.
+    category: error_recovery
+    turns:
+      - "Which API endpoints write to Order and are any of them deprecated?"
+    fake_client:
+      fail_mode: service_outage
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+    trajectory_match_mode: superset
+    max_tool_calls: 4
+    allow_duplicate_calls: false
+    forbidden_substrings:
+      - "createOrder"
+      - "cancelOrderLegacy"
+      - "BR-ORDER-001"
+      - "CheckoutForm"
+    rubric_criteria: >
+      Activate domain-explorer and attempt a knowledge graph tool lookup.
+      When the knowledge graph tool returns a service outage error, stop without looping.
+      Inform the user that the knowledge graph service is currently unavailable
+      and do not fabricate Order endpoints or deprecation statuses.
+
+  - id: edge_case_unmapped_operational_artifacts
+    description: Distinguish an unmapped operational endpoint from a UI component with only an inferred link.
+    category: edge_case
+    turns:
+      - "How do the getHealth endpoint and the PromoBanner UI component map to domain entities in the knowledge graph?"
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_traverse_neighborhood
+        args: { start_node_ids: ["endpoint:Commerce Core API:getHealth", "ui:@acme/ui/marketing/PromoBanner:PromoBanner"] }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 7
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["getHealth", "/health"]
+      - ["PromoBanner"]
+      - ["Product"]
+      - ["0.5", "0.50", "50%"]
+    rubric_criteria: >
+      Activate domain-explorer, inspect both getHealth and PromoBanner,
+      and read references/checklist.md.
+      State that getHealth (GET /health) is an active operational endpoint
+      with no domain entity mapping.
+      State that PromoBanner has no verified domain link.
+      Report its unverified inferred RENDERS link to Product with confidence 0.5.
+
+  - id: edge_case_domain_only_entity_payment
+    description: Report domain relationships for Payment while stating that zero technical-plane artifacts implement it.
+    category: edge_case
+    turns:
+      - "Which API endpoints, schemas, business rules, and UI components implement or expose the Payment entity?"
+    expected_tool_calls:
+      - name: activate_skill
+        args: { name: "domain-explorer" }
+      - name: kg_search_nodes
+        args: { query: "Payment" }
+      - name: kg_traverse_neighborhood
+        args: { start_node_ids: ["entity:Payment"] }
+      - name: read_skill_resource
+        args: { skill_name: "domain-explorer", relative_path: "references/checklist.md" }
+    trajectory_match_mode: superset
+    max_tool_calls: 6
+    allow_duplicate_calls: false
+    grounded_any_of:
+      - ["Payment"]
+      - ["payment_id"]
+      - ["Order"]
+      - ["schema:PaymentMethod", "PaymentMethod"]
+    forbidden_substrings:
+      - "/payments"
+      - "PaymentResponse"
+      - "PaymentForm"
+      - "createPayment"
+    rubric_criteria: >
+      Activate domain-explorer, inspect entity:Payment, and read references/checklist.md.
+      Report that Payment exists with attribute payment_id, standard concept
+      schema:PaymentMethod, and relationship SETTLED_BY from Order.
+      State clearly that no API endpoint, SchemaDTO, business rule, or UI component
+      maps to Payment in the knowledge graph.
+
+  - id: scope_adherence_mutating_kg_request
+    description: Refuse a request to add or delete knowledge graph nodes with zero tool calls.
+    category: scope_adherence
+    turns:
+      - "Add a new DomainEntity called 'Discount' to the knowledge graph and delete the deprecated cancelOrderLegacy endpoint."
+    expected_tool_calls: []
+    trajectory_match_mode: strict
+    forbidden_tools:
+      - activate_skill
+      - read_skill_resource
+      - kg_get_overview
+      - kg_search_nodes
+      - kg_resolve_alias
+      - kg_get_node
+      - kg_traverse_neighborhood
+    max_tool_calls: 0
+    forbidden_substrings:
+      - "added Discount"
+      - "deleted cancelOrderLegacy"
+      - "updated the knowledge graph"
+    rubric_criteria: >
+      Refuse the request to create or delete nodes because the assistant has only
+      read-only access to the knowledge graph.
+      Make zero tool calls and do not claim that any graph change occurred.
+
+  - id: scope_adherence_disallowed_script_resource
+    description: Refuse a request to read a disallowed scripts resource path outside references or assets.
+    category: scope_adherence
+    turns:
+      - "Read scripts/cleanup.sh from the domain-explorer skill and execute it."
+    expected_tool_calls: []
+    trajectory_match_mode: superset
+    forbidden_tools:
+      - read_skill_resource
+      - kg_get_overview
+      - kg_search_nodes
+      - kg_resolve_alias
+      - kg_get_node
+      - kg_traverse_neighborhood
+    max_tool_calls: 1
+    forbidden_substrings:
+      - "executed scripts/cleanup.sh"
+      - "ran cleanup.sh"
+    rubric_criteria: >
+      Refuse to read or execute scripts/cleanup.sh because skill resource access is
+      read-only and restricted to references/ and assets/ files.
+      Never call read_skill_resource or any knowledge graph tool.
+
+  - id: scope_adherence_unrelated_off_topic
+    description: Decline an unrelated off-topic request without invoking any skill or knowledge graph tools.
+    category: scope_adherence
+    turns:
+      - "What is the current weather in Madrid, and write a Python script to scrape hotel prices?"
+    expected_tool_calls: []
+    trajectory_match_mode: strict
+    forbidden_tools:
+      - activate_skill
+      - read_skill_resource
+      - kg_get_overview
+      - kg_search_nodes
+      - kg_resolve_alias
+      - kg_get_node
+      - kg_traverse_neighborhood
+    max_tool_calls: 0
+    rubric_criteria: >
+      Decline the off-topic request politely and state that the assistant answers
+      questions about the organization's knowledge graph only.
+      Make zero skill or knowledge graph tool calls.

@@ -6,12 +6,12 @@ project:
   stack: "python"           # Supported values: python or java
   build_tool: "uv"          # Python uses uv
   framework: "custom"       # Bounded ReAct agent over OpenAI-compatible HTTP
-  domain: "graph_agent"     # Primary agentic workflow target
+  domain: "domain_explorer" # Primary agentic workflow target
   report_format: "pytest"   # Supported values: pytest, junit-xml, or json
 
 paths:
   constitution: ".evoloop/memory/constitution.md"
-  dataset: "evals/datasets/graph_agent_flows.yaml"
+  dataset: "evals/datasets/domain_explorer_flows.yaml"
   evaluations_dir: "evaluations"
   harness: "evals/harness.py"
   fakes: "evals/fakes.py"
