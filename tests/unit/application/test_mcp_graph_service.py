@@ -375,7 +375,11 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert node_types_prop["items"]["enum"] == [nt.value for nt in NodeType]
     assert node_types_prop["uniqueItems"] is True
     assert node_types_prop["maxItems"] == len(NodeType)
-    assert "Omit this field to search all node types." in node_types_prop["description"]
+    assert (
+        "Omit this field to search all node types. "
+        "For cross-layer queries, omit node_types to return DomainEntity seed IDs."
+        in node_types_prop["description"]
+    )
 
     alias_tool = tools[TOOL_RESOLVE_ALIAS]
     assert "canonical DomainEntity summaries only" in alias_tool.description
@@ -459,9 +463,14 @@ def test_search_alias_and_traverse_results_emit_scoped_next_step_hints() -> None
     assert "context_filter_unmatched" not in hit_alias_payload
     assert "standard concepts" in hit_alias_payload["next_step"]
     assert "Schema.org" in hit_alias_payload["next_step"]
+    assert (
+        "Never infer attributes or UI components from an entity description."
+        in hit_alias_payload["next_step"]
+    )
     assert "confidence decimal" in hit_alias_payload["next_step"]
     assert "do not answer yet" in hit_alias_payload["next_step"]
     assert "domain_entity:Cart" in hit_alias_payload["next_step"]
+    assert "together in one start_node_ids list" in hit_alias_payload["next_step"]
     assert "kg_traverse_neighborhood" in hit_alias_payload["next_step"]
     assert "stop here" in hit_alias_payload["next_step"]
     assert "all resolved entity IDs" in hit_alias_payload["next_step"]
@@ -548,6 +557,10 @@ def test_traverse_emits_inferred_missing_seeds_and_deprecated_guidance() -> None
     assert "only the listed seed_node_ids" in traverse_payload["next_step"]
     assert "never proves an unsearched target" in traverse_payload["next_step"]
     assert "call kg_search_nodes for it first" in traverse_payload["next_step"]
+    assert "omits another resolved entity" in traverse_payload["next_step"]
+    assert "all resolved entity IDs in start_node_ids" in traverse_payload["next_step"]
+    assert "summary description" in traverse_payload["next_step"]
+    assert "excluded_edge_types" not in traverse_payload
     assert "inferred_edges" in traverse_payload["next_step"]
     assert "endpoint:cart-svc:legacyClearCart" in traverse_payload["next_step"]
     assert "Do not omit inferred links" in traverse_payload["next_step"]
@@ -577,6 +590,10 @@ def test_traverse_emits_inferred_missing_seeds_and_deprecated_guidance() -> None
     assert "returned_attributes" not in no_dep_payload
     assert "include_deprecated is false" in no_dep_payload["next_step"]
     assert "include_deprecated set to true" in no_dep_payload["next_step"]
+    assert (
+        "Never write example or hypothetical URL paths, endpoints, "
+        "schemas, rules, or UI components for absent artifact types." in no_dep_payload["next_step"]
+    )
 
 
 def test_traverse_surfaces_returned_attributes_for_domain_only_entity() -> None:
@@ -628,3 +645,141 @@ def test_traverse_surfaces_returned_attributes_for_domain_only_entity() -> None:
     assert payload["returned_attributes"] == ["Payment.amount_cents", "Payment.payment_id"]
     assert "Report all returned_attributes alongside relationships" in payload["next_step"]
     assert "zero technical artifacts exist" in payload["next_step"]
+
+
+def test_search_nodes_surfaces_excluded_domain_entity_seeds() -> None:
+    repo = _build_populated_repo()
+    service = KnowledgeGraphMcpService(repository=repo)
+
+    # Keep the typed application contract strict when DomainEntity is excluded.
+    strict_res = service.search_nodes(
+        GraphSearchRequest(query="Cart", node_types=(NodeType.ENDPOINT,))
+    )
+    assert strict_res.hits
+    assert all(hit.node.node_type is NodeType.ENDPOINT for hit in strict_res.hits)
+
+    # Technical-only MCP search surfaces matching DomainEntity seed IDs.
+    filtered_res = service.call_tool(
+        TOOL_SEARCH_NODES,
+        json.dumps({"query": "Cart", "node_types": ["Endpoint"]}),
+        call_id="s-tech-only",
+    )
+    assert not filtered_res.is_error
+    filtered_payload = json.loads(filtered_res.content_text)
+    assert all(hit["node"]["node_type"] == "Endpoint" for hit in filtered_payload["hits"])
+    assert filtered_payload["matching_domain_entities"] == ["domain_entity:Cart"]
+    assert "domain_entity:Cart" in filtered_payload["next_step"]
+    assert "node_types filter excluded DomainEntity IDs" in filtered_payload["next_step"]
+    assert "seed kg_traverse_neighborhood with them" in filtered_payload["next_step"]
+
+    # Empty technical search still surfaces excluded matching DomainEntity seeds.
+    empty_tech_res = service.call_tool(
+        TOOL_SEARCH_NODES,
+        json.dumps({"query": "Cart", "node_types": ["SchemaDTO"]}),
+        call_id="s-empty-tech",
+    )
+    assert not empty_tech_res.is_error
+    empty_tech_payload = json.loads(empty_tech_res.content_text)
+    assert empty_tech_payload["hits"] == []
+    assert empty_tech_payload["matching_domain_entities"] == ["domain_entity:Cart"]
+    assert "domain_entity:Cart" in empty_tech_payload["next_step"]
+
+    # Including DomainEntity in node_types omits matching_domain_entities.
+    with_entity_res = service.call_tool(
+        TOOL_SEARCH_NODES,
+        json.dumps({"query": "Cart", "node_types": ["DomainEntity", "Endpoint"]}),
+        call_id="s-with-entity",
+    )
+    assert not with_entity_res.is_error
+    with_entity_payload = json.loads(with_entity_res.content_text)
+    assert "matching_domain_entities" not in with_entity_payload
+    assert "node_types filter excluded" not in with_entity_payload["next_step"]
+
+    # Unmatched technical-only query omits matching_domain_entities.
+    miss_res = service.call_tool(
+        TOOL_SEARCH_NODES,
+        json.dumps({"query": "UnknownConceptXYZ", "node_types": ["Endpoint"]}),
+        call_id="s-miss-tech",
+    )
+    assert not miss_res.is_error
+    miss_payload = json.loads(miss_res.content_text)
+    assert "matching_domain_entities" not in miss_payload
+    assert "node_types filter excluded" not in miss_payload["next_step"]
+
+
+def test_traverse_surfaces_excluded_edge_types_and_always_emits_anti_fabrication() -> None:
+    repo = _build_populated_repo()
+    attr = Attribute(
+        node_id="attr:Cart:subtotal_cents",
+        attribute_id="subtotal_cents",
+        entity_canonical_name="Cart",
+        name="subtotal_cents",
+        data_type="integer",
+        required=True,
+        description="Cart subtotal in minor units",
+    )
+    repo.nodes[attr.node_id] = attr
+    repo.edges["edge:has_attribute:Cart->subtotal_cents"] = GraphEdge(
+        edge_id="edge:has_attribute:Cart->subtotal_cents",
+        edge_type=EdgeType.HAS_ATTRIBUTE,
+        source_id="domain_entity:Cart",
+        target_id=attr.node_id,
+    )
+    service = KnowledgeGraphMcpService(repository=repo)
+
+    # Filtered edge_types surfaces hidden connected edge types and anti-fabrication text.
+    filtered_res = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps({"start_node_ids": ["domain_entity:Cart"], "edge_types": ["WRITES"]}),
+        call_id="t-filtered-edges",
+    )
+    assert not filtered_res.is_error
+    filtered_payload = json.loads(filtered_res.content_text)
+    assert filtered_payload["excluded_edge_types"] == ["HAS_ATTRIBUTE", "REFERS_TO"]
+    assert "HAS_ATTRIBUTE" in filtered_payload["next_step"]
+    assert "REFERS_TO" in filtered_payload["next_step"]
+    assert (
+        "call kg_traverse_neighborhood again and omit edge_types" in filtered_payload["next_step"]
+    )
+    assert (
+        "Never write example or hypothetical URL paths, endpoints, "
+        "schemas, rules, or UI components for absent artifact types."
+        in filtered_payload["next_step"]
+    )
+    assert "Do not repeat this call." not in filtered_payload["next_step"]
+
+    # When edge_types covers all connected edge types, excluded_edge_types is omitted.
+    all_edges_res = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps(
+            {
+                "start_node_ids": ["domain_entity:Cart"],
+                "edge_types": ["HAS_ATTRIBUTE", "REFERS_TO", "WRITES"],
+            }
+        ),
+        call_id="t-all-edges",
+    )
+    assert not all_edges_res.is_error
+    all_edges_payload = json.loads(all_edges_res.content_text)
+    assert "excluded_edge_types" not in all_edges_payload
+    assert "edge_types filter excluded" not in all_edges_payload["next_step"]
+    assert (
+        "Never write example or hypothetical URL paths, endpoints, "
+        "schemas, rules, or UI components for absent artifact types."
+        in all_edges_payload["next_step"]
+    )
+
+    # Verified-only filtered traversal still emits anti-fabrication text.
+    verified_res = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps({"start_node_ids": ["domain_entity:Cart"], "verified_only": True}),
+        call_id="t-verified-only",
+    )
+    assert not verified_res.is_error
+    verified_payload = json.loads(verified_res.content_text)
+    assert "excluded_edge_types" not in verified_payload
+    assert (
+        "Never write example or hypothetical URL paths, endpoints, "
+        "schemas, rules, or UI components for absent artifact types."
+        in verified_payload["next_step"]
+    )

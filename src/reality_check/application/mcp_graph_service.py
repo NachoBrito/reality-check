@@ -53,6 +53,7 @@ TOOL_GET_NODE = "kg_get_node"
 TOOL_TRAVERSE_NEIGHBORHOOD = "kg_traverse_neighborhood"
 
 _VECTOR_MIN_SCORE = 0.25
+_DOMAIN_SEED_FALLBACK_LIMIT = 3
 
 _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
     (
@@ -92,7 +93,9 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                     "maxItems": len(NodeType),
                     "description": (
                         "Optional list of exact NodeType values. "
-                        "Omit this field to search all node types."
+                        "Omit this field to search all node types. "
+                        "For cross-layer queries, omit node_types to return "
+                        "DomainEntity seed IDs."
                     ),
                 },
                 "include_deprecated": {
@@ -355,16 +358,56 @@ def _require_str(raw: object, field_name: str) -> str:
     return raw
 
 
+def _build_search_next_step(
+    *,
+    has_hits: bool,
+    matching_domain_entities: list[str],
+) -> str:
+    if has_hits:
+        parts = [
+            "This search covers only this query and omits graph edges. "
+            "Node descriptions can be stale. "
+            "It never proves another unsearched target from the prompt is absent. "
+            "If the prompt names other entities or artifacts, call kg_search_nodes "
+            "for each one first. "
+            "After you search all targets, call kg_traverse_neighborhood once with "
+            "all matching node IDs in one start_node_ids list."
+        ]
+    else:
+        parts = [
+            "This search covers only this query and never proves another unsearched "
+            "target is absent. "
+            "If the prompt names other entities or artifacts, call kg_search_nodes "
+            "for each one."
+        ]
+    if matching_domain_entities:
+        parts.append(
+            f"The node_types filter excluded DomainEntity IDs {matching_domain_entities}, "
+            "so seed kg_traverse_neighborhood with them."
+        )
+    return " ".join(parts)
+
+
 def _build_resolve_alias_match_next_step(resolved_ids: list[str]) -> str:
     return (
         "This result returns only the canonical entity summary and zero "
         "standard concepts, such as Schema.org, attributes, rules, "
         "endpoints, schemas, or UI components. "
+        "Never infer attributes or UI components from an entity description. "
         "Report the exact confidence decimal for every alias match in your final answer. "
         "If the user asked for any related concepts or artifacts, do not answer yet. "
-        f"Call kg_traverse_neighborhood now with start_node_ids including {resolved_ids} "
-        "and all resolved entity IDs from other alias calls. "
+        f"Pass {resolved_ids} and all resolved entity IDs from other alias calls "
+        "together in one start_node_ids list to kg_traverse_neighborhood. "
         "If the user asked solely for the canonical entity, stop here."
+    )
+
+
+def _is_unfiltered_traverse(req: NeighborhoodRequest) -> bool:
+    return (
+        not req.edge_types
+        and req.direction is TraversalDirection.BOTH
+        and req.include_deprecated
+        and not req.verified_only
     )
 
 
@@ -373,6 +416,7 @@ def _build_traverse_next_step(
     missing_seeds: list[str],
     inferred_edges: list[dict[str, object]],
     returned_attributes: list[str],
+    excluded_edge_types: list[str],
 ) -> str:
     if missing_seeds:
         return (
@@ -385,8 +429,16 @@ def _build_traverse_next_step(
         "This neighborhood covers only the listed seed_node_ids. "
         "It never proves an unsearched target from the prompt is absent. "
         "If any named entity or artifact remains unsearched, call "
-        "kg_search_nodes for it first."
+        "kg_search_nodes for it first. "
+        "If seed_node_ids omits another resolved entity, call kg_traverse_neighborhood "
+        "with all resolved entity IDs in start_node_ids, not its summary description."
     ]
+    if excluded_edge_types:
+        parts.append(
+            f"The edge_types filter excluded connected edge types {excluded_edge_types}. "
+            "To map attributes, rules, UI components, or cross-layer links, "
+            "call kg_traverse_neighborhood again and omit edge_types."
+        )
     if not req.include_deprecated:
         parts.append(
             "Deprecated endpoints were excluded because include_deprecated is false. "
@@ -407,20 +459,17 @@ def _build_traverse_next_step(
             "Report all returned_attributes alongside relationships and "
             "standard concepts, even when zero technical artifacts exist."
         )
-    if (
-        not req.edge_types
-        and req.direction is TraversalDirection.BOTH
-        and req.include_deprecated
-        and not req.verified_only
-    ):
+    if _is_unfiltered_traverse(req):
         parts.append(
             "All edge types for these seeds are included. "
             "Do not repeat this call. "
             "Any artifact type absent from returned_node_types does not exist "
-            "for these seeds. "
-            "Never write example or hypothetical URL paths, endpoints, "
-            "schemas, rules, or UI components for absent artifact types."
+            "for these seeds."
         )
+    parts.append(
+        "Never write example or hypothetical URL paths, endpoints, "
+        "schemas, rules, or UI components for absent artifact types."
+    )
     parts.append("Otherwise, answer from these results.")
     return " ".join(parts)
 
@@ -663,6 +712,19 @@ class KnowledgeGraphMcpService:
             evidence,
         )
 
+    def _find_excluded_domain_entities(self, req: GraphSearchRequest) -> list[str]:
+        if not req.node_types or NodeType.DOMAIN_ENTITY in req.node_types:
+            return []
+        domain_result = self.search_nodes(
+            GraphSearchRequest(
+                query=req.query,
+                node_types=(NodeType.DOMAIN_ENTITY,),
+                include_deprecated=req.include_deprecated,
+                limit=_DOMAIN_SEED_FALLBACK_LIMIT,
+            )
+        )
+        return sorted(hit.node.id for hit in domain_result.hits)
+
     def _exec_search_nodes(
         self,
         args: dict[str, object],
@@ -681,6 +743,7 @@ class KnowledgeGraphMcpService:
             limit=_parse_int(args.get("limit"), "limit", DEFAULT_MCP_SEARCH_LIMIT),
         )
         result = self.search_nodes(req)
+        matching_domain_entities = self._find_excluded_domain_entities(req)
         payload: dict[str, object] = {
             "hits": [
                 {
@@ -693,24 +756,14 @@ class KnowledgeGraphMcpService:
             "total_candidates": result.total_candidates,
             "evidence": _encode_evidence(result.evidence),
         }
+        if matching_domain_entities:
+            payload["matching_domain_entities"] = matching_domain_entities
         if result.hits:
             payload["edges_included"] = False
-            payload["next_step"] = (
-                "This search covers only this query and omits graph edges. "
-                "Node descriptions can be stale. "
-                "It never proves another unsearched target from the prompt is absent. "
-                "If the prompt names other entities or artifacts, call kg_search_nodes "
-                "for each one first. "
-                "After you search all targets, call kg_traverse_neighborhood once with "
-                "all matching node IDs in one start_node_ids list."
-            )
-        else:
-            payload["next_step"] = (
-                "This search covers only this query and never proves another unsearched "
-                "target is absent. "
-                "If the prompt names other entities or artifacts, call kg_search_nodes "
-                "for each one."
-            )
+        payload["next_step"] = _build_search_next_step(
+            has_hits=bool(result.hits),
+            matching_domain_entities=matching_domain_entities,
+        )
         return payload, result.evidence
 
     def _exec_resolve_alias(
@@ -780,6 +833,27 @@ class KnowledgeGraphMcpService:
             result.evidence,
         )
 
+    def _find_excluded_edge_types(
+        self,
+        req: NeighborhoodRequest,
+        result: NeighborhoodResult,
+    ) -> list[str]:
+        if not req.edge_types:
+            return []
+        unfiltered = self.traverse_neighborhood(
+            NeighborhoodRequest(
+                start_node_ids=req.start_node_ids,
+                edge_types=(),
+                direction=req.direction,
+                max_hops=req.max_hops,
+                verified_only=req.verified_only,
+                include_deprecated=req.include_deprecated,
+            )
+        )
+        returned_edge_types = {edge.edge_type.value for edge in result.edges}
+        unfiltered_edge_types = {edge.edge_type.value for edge in unfiltered.edges}
+        return sorted(unfiltered_edge_types - returned_edge_types)
+
     def _exec_traverse(
         self,
         args: dict[str, object],
@@ -832,6 +906,7 @@ class KnowledgeGraphMcpService:
         returned_attributes = sorted(
             {node.label for node in result.nodes if node.node_type is NodeType.ATTRIBUTE}
         )
+        excluded_edge_types = self._find_excluded_edge_types(req, result)
         payload: dict[str, object] = {
             "seed_node_ids": list(result.seed_node_ids),
             "nodes": [encode_snapshot_node(node) for node in result.nodes],
@@ -844,6 +919,7 @@ class KnowledgeGraphMcpService:
                 missing_seeds,
                 inferred_edges,
                 returned_attributes,
+                excluded_edge_types,
             ),
         }
         if missing_seeds:
@@ -852,6 +928,8 @@ class KnowledgeGraphMcpService:
             payload["inferred_edges"] = inferred_edges
         if returned_attributes:
             payload["returned_attributes"] = returned_attributes
+        if excluded_edge_types:
+            payload["excluded_edge_types"] = excluded_edge_types
         return payload, result.evidence
 
 
