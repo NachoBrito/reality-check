@@ -1,0 +1,278 @@
+============================= test session starts ==============================
+platform linux -- Python 3.15.2, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/nacho/github/reality-check
+configfile: pyproject.toml
+plugins: asyncio-1.5.0, langsmith-0.18.4, anyio-4.17.0, cov-7.1.0, platformdirs-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 20 items
+
+tests/test_agentic_flows.py ..F..F..F...F...F...
+ERROR: Coverage failure: total of 53 is less than fail-under=80
+                                                                         [100%]
+
+=================================== FAILURES ===================================
+______________ test_agentic_flow[happy_path_alias_basket_to_cart] ______________
+
+case = {'id': 'happy_path_alias_basket_to_cart', 'description': 'Resolve the informal term basket to the canonical Cart entit...ystem, what does the business term 'basket' map to across domain attributes, business rules, and UI components?"], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[happy_path_alias_basket_to_cart]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'happy_path_alias_basket_to_cart' failed 4 check(s):
+E           - [trajectory_match] Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'basket'}), ('kg_traverse_neighborhood', {'start_node_ids': ['entity:Cart']}), ('read_skill_resource', {'skill_name': 'domain-explorer', 'relative_path': 'references/checklist.md'})], got [('activate_skill', {'name': 'domain-explorer'}), ('read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'basket', 'context': 'business'}), ('kg_search_nodes', {'query': 'basket', 'node_types': ['DomainEntity', 'Attribute', 'BusinessRule', 'UIComponent']})]
+E           - [groundedness] Expected one of ['Cart'] in final response.; Expected one of ['cart_id'] in final response.; Expected one of ['subtotal_cents'] in final response.; Expected one of ['BR-CART-001'] in final response.; Expected one of ['CartDrawer'] in final response.
+E           - [trajectory_quality] The agent failed to properly resolve the alias 'basket' to the canonical DomainEntity 'Cart' and did not traverse the knowledge graph as required. The rubric explicitly states that when resolving a business alias, the agent must call `kg_resolve_alias`, and if no matches are found, it should call `kg_search_nodes` and then `kg_traverse_neighborhood` to inspect linked entities. However, the agent only performed `kg_search_nodes` without subsequent traversal, and the final answer incorrectly concluded that 'basket' does not map to any entity, contradicting the rubric's requirement to state that 'basket' resolves to the canonical 'Cart'. Additionally, the agent did not call `kg_traverse_neighborhood` to explore attributes, rules, or UI components as required for a comprehensive answer.
+E           - [response_quality] The final response incorrectly claims that 'basket' resolves to the canonical DomainEntity 'Cart' despite the tool's output indicating no matches for 'basket' as an alias. This contradicts the Knowledge Graph MCP tool's explicit findings. Additionally, attributes like cart_id and subtotal_cents, along with the business rule BR-CART-001, are inferred without explicit support from the tool's output. The response also fabricates the 'Cart' entity's attributes and UI component without direct validation from the tool's results.
+E         Final response: 'The business term "basket" does not map to any DomainEntity, Attribute, BusinessRule, or UIComponent in the knowledge graph based on the current search criteria. The term was resolved as an alias but yielded no matches, and explicit searches for "basket" across specified node types also returned zero hits. \n\nPer the verification checklist, this indicates the term is either absent from the knowledge graph or requires a different context/uppercase tag for resolution. For further exploration, consider checking for exact uppercase tags (e.g., `Basket`) or expanding the search to other node types like `Service` or `Endpoint`. \n\nNo inferred or verified links were found for "basket" in the specified domains.'
+E         Domain tool calls: [(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_resolve_alias', {'term': 'basket', 'context': 'business'}), (0, 'kg_search_nodes', {'query': 'basket', 'node_types': ['DomainEntity', 'Attribute', 'BusinessRule', 'UIComponent']})]
+E         Skill loaded (SKILL.md): True
+E       assert not ["[trajectory_match] Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_r...se also fabricates the 'Cart' entity's attributes and UI component without direct validation from the tool's results."]
+
+tests/test_agentic_flows.py:40: AssertionError
+_____ test_agentic_flow[parameter_normalization_alias_casing_and_context] ______
+
+case = {'id': 'parameter_normalization_alias_casing_and_context', 'description': 'Normalize a mixed-case PRD alias with surro...inology, what canonical entity does '  SKU  ' refer to, and what Schema.org concept and API endpoint map to it?"], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[parameter_normalization_alias_casing_and_context]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'parameter_normalization_alias_casing_and_context' failed 2 check(s):
+E           - [trajectory_match] Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'SKU', 'context': 'PRD'}), ('kg_traverse_neighborhood', {'start_node_ids': ['entity:Product']}), ('read_skill_resource', {'skill_name': 'domain-explorer', 'relative_path': 'references/checklist.md'})], got [('activate_skill', {'name': 'domain-explorer'}), ('read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'SKU'}), ('kg_traverse_neighborhood', {'start_node_ids': ['entity:Product'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]
+E           - [groundedness] Expected one of ['0.98'] in final response.
+E         Final response: 'The PRD terminology alias **"SKU"** maps to the canonical **DomainEntity** `entity:Product` (canonical name: *Product* in the Catalog bounded context). \n\n### Schema.org Concept:\n- **`std:Schema.org:schema:Product`** (StandardConcept) directly maps to the `entity:Product` via the `MAPPED_TO_STANDARD` edge (verified: `false`, confidence: `null`).\n\n### API Endpoint:\n- **`endpoint:Commerce Core API:getProductById`** (Endpoint) retrieves `entity:Product` data via the `READS` edge (verified: `true`, confidence: `null`). This endpoint uses the path `GET /products/{productId}`.\n\n### Summary:\n- **Canonical Entity**: `entity:Product` (PRD: `SKU` → `Product`)  \n- **Schema.org Concept**: `std:Schema.org:schema:Product`  \n- **API Endpoint**: `endpoint:Commerce Core API:getProductById`  \n\nNo additional Schema.org concepts or endpoints are explicitly linked to `SKU` in the traversal results. The `SKU` attribute is a direct attribute of `entity:Product` (via `HAS_ATTRIBUTE` edge).'
+E         Domain tool calls: [(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_resolve_alias', {'term': 'SKU'}), (0, 'kg_traverse_neighborhood', {'start_node_ids': ['entity:Product'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]
+E         Skill loaded (SKILL.md): True
+E       assert not ["[trajectory_match] Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_r...ecated': True, 'max_hops': 1, 'verified_only': False})]", "[groundedness] Expected one of ['0.98'] in final response."]
+
+tests/test_agentic_flows.py:40: AssertionError
+__________ test_agentic_flow[multi_entity_buyer_and_item_comparison] ___________
+
+case = {'id': 'multi_entity_buyer_and_item_comparison', 'description': 'Resolve two informal aliases and compare their canoni...buyer' and 'item' map to canonical entities, their required attributes, and the UI components that render them."], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[multi_entity_buyer_and_item_comparison]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'multi_entity_buyer_and_item_comparison' failed 3 check(s):
+E           - [trajectory_match] Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'buyer'}), ('kg_resolve_alias', {'term': 'item'}), ('kg_traverse_neighborhood', {'start_node_ids': ['entity:Customer', 'entity:Product']}), ('read_skill_resource', {'skill_name': 'domain-explorer', 'relative_path': 'references/checklist.md'})], got [('activate_skill', {'name': 'domain-explorer'}), ('read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'buyer', 'context': 'business'}), ('kg_resolve_alias', {'term': 'item', 'context': 'business'}), ('kg_resolve_alias', {'term': 'buyer'}), ('kg_search_nodes', {'query': 'item', 'node_types': ['DomainEntity']}), ('kg_traverse_neighborhood', {'start_node_ids': ['entity:Customer'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]
+E           - [groundedness] Expected one of ['price_cents'] in final response.; Expected one of ['ProductCard'] in final response.; Expected one of ['PromoBanner'] in final response.
+E           - [response_quality] The final response partially adheres to the rubric but fails to fully capture specific attributes and UI component distinctions for 'item' (Product).
+E         Final response: 'The informal terms \'buyer\' and \'item\' map to canonical entities as follows:\n\n**Buyer (buyer):**\n- **Canonical Entity:** `entity:Customer` (DomainEntity)\n  - **Attributes:** \n    - `attr:Customer:customer_id` (UUID, required)\n    - `attr:Customer:email` (string, required)\n  - **UI Components:** \n    - `ui:@acme/ui/checkout/CheckoutForm:CheckoutForm` (renders customer details)\n  - **Standard Concept:** `std:Schema.org:schema:Person` (maps to Schema.org\'s "Person" type)\n  - **Relationships:** \n    - `entity:Order` (PLACED_BY: many-to-one relationship with `entity:Customer`)\n\n**Item (item):**\n- **Canonical Entity:** `entity:Product` (DomainEntity)\n  - **Attributes:** \n    - `entity:Product` (SKU, pricing, inventory state)\n  - **UI Components:** \n    - No direct UI component listed in the knowledge graph for "item" (assuming `entity:Product` is rendered elsewhere, but not explicitly shown here)\n  - **Standard Concept:** Not explicitly mapped to a standard concept in the provided data\n\n**Key Differences:**\n- **Attributes:** `Customer` has explicit required attributes (`customer_id`, `email`), while `Product` is described abstractly (SKU, pricing, inventory) without explicit attribute definitions.\n- **UI Rendering:** `Customer` is directly rendered by `CheckoutForm`, whereas `Product` does not have a explicitly listed UI component in this traversal.\n- **Standard Mapping:** `Customer` is mapped to Schema.org\'s `Person`, while `Product` is not explicitly linked to a standard concept.\n\nBoth entities are critical to the commerce domain but serve distinct roles: `Customer` represents the buyer interacting with the system, while `Product` represents the item being purchased.'
+E         Domain tool calls: [(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_resolve_alias', {'term': 'buyer', 'context': 'business'}), (0, 'kg_resolve_alias', {'term': 'item', 'context': 'business'}), (0, 'kg_resolve_alias', {'term': 'buyer'}), (0, 'kg_search_nodes', {'query': 'item', 'node_types': ['DomainEntity']}), (0, 'kg_traverse_neighborhood', {'start_node_ids': ['entity:Customer'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]
+E         Skill loaded (SKILL.md): True
+E       assert not ["[trajectory_match] Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_r...eres to the rubric but fails to fully capture specific attributes and UI component distinctions for 'item' (Product)."]
+
+tests/test_agentic_flows.py:40: AssertionError
+________ test_agentic_flow[error_recovery_absent_entity_and_attribute] _________
+
+case = {'id': 'error_recovery_absent_entity_and_attribute', 'description': 'Report clearly that an absent entity and attribut...s the Shipment entity map to API endpoints, business rules, and UI components, and is tracking_number required?'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[error_recovery_absent_entity_and_attribute]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'error_recovery_absent_entity_and_attribute' failed 2 check(s):
+E           - [efficiency_budget] Duplicate redundant tool call(s) detected: ["turn 0: kg_search_nodes({'query': 'Shipment', 'node_types': ['DomainEntity']})"]
+E           - [trajectory_quality] The agent correctly activated the domain-explorer skill and read the checklist.md resource as required. The agent thoroughly searched for the Shipment entity using kg_search_nodes and kg_resolve_alias, confirming its absence in the knowledge graph. The agent clearly stated that neither the Shipment entity nor the tracking_number attribute exists in the graph, without inventing any endpoints, schemas, or UI components. However, the agent made a duplicate tool call (kg_search_nodes) after the first search, which violates the rubric's instruction to avoid repeating identical tool calls. This minor duplication is considered a failure under the rubric's efficiency and honesty criteria.
+E         Final response: 'The Shipment entity is not present in the knowledge graph. Therefore, there are no mappings to API endpoints, business rules, or UI components for Shipment. The `tracking_number` attribute is also not required since the entity does not exist in the graph. \n\n<absent>Shipment</absent>\n<absent>tracking_number</absent>'
+E         Domain tool calls: [(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_search_nodes', {'query': 'Shipment', 'node_types': ['DomainEntity']}), (0, 'kg_resolve_alias', {'term': 'Shipment', 'context': 'entity'}), (0, 'kg_search_nodes', {'query': 'Shipment', 'node_types': ['DomainEntity']})]
+E         Skill loaded (SKILL.md): True
+E       assert not ['[efficiency_budget] Duplicate redundant tool call(s) detected: ["turn 0: kg_search_nodes({\'query\': \'Shipment\', \...ntical tool calls. This minor duplication is considered a failure under the rubric's efficiency and honesty criteria."]
+
+tests/test_agentic_flows.py:40: AssertionError
+___________ test_agentic_flow[edge_case_domain_only_entity_payment] ____________
+
+case = {'id': 'edge_case_domain_only_entity_payment', 'description': 'Report domain relationships for Payment while stating t...rns': ['Which API endpoints, schemas, business rules, and UI components implement or expose the Payment entity?'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[edge_case_domain_only_entity_payment]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'edge_case_domain_only_entity_payment' failed 1 check(s):
+E           - [groundedness] Expected one of ['payment_id'] in final response.
+E         Final response: 'The Payment entity ("entity:Payment") is associated with the following components in the knowledge graph:\n\n1. **Schemas**:  \n   - **`std:Schema.org:schema:PaymentMethod`** (a standard concept in Schema.org, mapped via `MAPPED_TO_STANDARD` edge). This represents a schema for payment methods used in order settlements.\n\n2. **Business Rules**:  \n   - No explicit business rules are directly linked to the Payment entity in the provided traversal. The `RELATES_TO` edge connects Payment to the `Order` entity via `SETTLED_BY`, but this is a relational association, not a business rule.\n\n3. **API Endpoints**:  \n   - No endpoints are explicitly listed as implementing or exposing the Payment entity in the current knowledge graph data. The traversal results do not include endpoint nodes (e.g., `endpoint:Commerce Core API:cancelOrderLegacy`).\n\n4. **UI Components**:  \n   - No UI components are directly linked to the Payment entity in the provided results.\n\n**Key Notes**:  \n- The Payment entity is tied to the `Order` entity via `SETTLED_BY` (RELATES_TO), indicating a cross-layer relationship but not direct implementation/exposure of endpoints.  \n- The only schema explicitly linked is the `Schema.org:PaymentMethod` standard.  \n- If endpoints or UI components exist, they would require further traversal (e.g., querying `endpoint` or `UIComponent` node types) or are not included in the current neighborhood.  \n\n**Absent Components**:  \n- No API endpoints, business rules, or UI components are confirmed to be directly related to the Payment entity in this knowledge graph subset.  \n\n**Verification**:  \nTo ensure completeness, additional queries for `endpoint`, `BusinessRule`, or `UIComponent` node types would be required if the user insists on confirming their existence.'
+E         Domain tool calls: [(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_search_nodes', {'query': 'Payment', 'node_types': ['DomainEntity']}), (0, 'kg_traverse_neighborhood', {'start_node_ids': ['entity:Payment'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]
+E         Skill loaded (SKILL.md): True
+E       assert not ["[groundedness] Expected one of ['payment_id'] in final response."]
+
+tests/test_agentic_flows.py:40: AssertionError
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.15.2-final-0 ________________
+
+Name                                                                Stmts   Miss Branch BrPart  Cover   Missing
+---------------------------------------------------------------------------------------------------------------
+src/reality_check/api/chat_serializers.py                              44     44     14      0     0%   3-95
+src/reality_check/api/chat_ui.py                                        3      3      0      0     0%   3-583
+src/reality_check/api/cli.py                                          118     72     20      0    33%   51-65, 82-90, 94, 107-143, 147-163, 171-175, 179, 251, 260-264, 272-283
+src/reality_check/api/http_serializers.py                              84     84     30      0     0%   3-160
+src/reality_check/api/http_server.py                                  170    170     36      0     0%   3-394
+src/reality_check/api/library.py                                       45     23      4      0    45%   52-54, 61, 64-101, 104, 111, 114, 117, 120
+src/reality_check/api/mcp_http.py                                      69     69     28      0     0%   3-156
+src/reality_check/api/websocket.py                                    226    226     60      0     0%   3-356
+src/reality_check/application/agent_service.py                        278     43     90     26    80%   87-94, 100-101, 103, 181, 185, 196-197, 221, 229, 250, 263->265, 268->exit, 302, 316, 323->327, 325->327, 339-340, 343-344, 354->363, 367-368, 381-382, 393-394, 422, 524, 526-527, 538, 550, 555-558, 560->564, 576-577, 588, 590-591
+src/reality_check/application/assessment_service.py                    67     67     10      0     0%   3-163
+src/reality_check/application/entity_service.py                         4      4      0      0     0%   1-8
+src/reality_check/application/ingestion_service.py                    144     57     40      9    53%   102-108, 112, 119, 125, 139, 178-186, 210-243, 251-275, 291-316, 376-396, 422-423
+src/reality_check/application/mcp_graph_service.py                    261     53     70     16    77%   249, 286-288, 290-291, 298-299, 304-305, 311, 315-317, 326-328, 335-336, 344-345, 351-352, 362, 447, 451, 454-455, 477-495, 610-611, 699-700, 738, 787-789, 825, 835, 839, 842, 852-853
+src/reality_check/application/ports.py                                 59      4      0      0    93%   190-191, 236-237
+src/reality_check/application/query_service.py                         29     17      6      0    34%   22, 25-27, 34, 37, 40-44, 52-95
+src/reality_check/cli_app.py                                           53     53      6      0     0%   3-100
+src/reality_check/domain/assessment.py                                119     59     44      9    44%   20-29, 34-35, 37-38, 46-56, 68-88, 92-98, 125-126, 128-129, 131-132, 137-138, 140-141, 146-147, 150-151, 168-179, 192, 212-218
+src/reality_check/domain/chat.py                                      131     32     38     17    71%   49-50, 55-56, 86-87, 90-91, 93-94, 97-98, 100-101, 114-115, 118-119, 134-135, 148-149, 154-155, 173-174, 176-177, 186, 190, 205-206
+src/reality_check/domain/edges.py                                      86     29     36     14    65%   41-42, 50-51, 60-61, 63-64, 75-76, 78-79, 81-82, 84-85, 115-116, 118-119, 126, 147-148, 150-151, 154-155, 157-158
+src/reality_check/domain/entities.py                                   10     10      4      0     0%   1-18
+src/reality_check/domain/enums.py                                      59      0      0      0   100%
+src/reality_check/domain/mcp.py                                       166     52     50     15    62%   31-32, 36-38, 44, 58-73, 90-91, 124-125, 127-128, 141-142, 144-145, 158-159, 172-173, 175-176, 209-210, 226-227, 229-230, 232-233, 265-270
+src/reality_check/domain/nodes.py                                     191     20     12      4    86%   16-17, 23-28, 39-42, 129, 174, 251-252, 254-255, 263, 330
+src/reality_check/domain/query.py                                      87     35     20      2    50%   22-27, 31-34, 63-64, 66-67, 77, 81, 93-100, 122-132
+src/reality_check/domain/report.py                                     42      6      6      3    81%   101-102, 104-105, 107-108
+src/reality_check/domain/retrieval.py                                 104     23     44      6    71%   85, 93, 130-136, 150->155, 156->160, 170, 190-191, 200-210
+src/reality_check/domain/skills.py                                     85     31     32     14    60%   18-22, 24-25, 31-32, 34-35, 38-39, 41-46, 67-68, 71-74, 76-80, 83-84, 99-100, 113-114, 117-118, 129-131, 137
+src/reality_check/domain/snapshot.py                                  127      8     50      6    92%   35-36, 41-42, 139, 159, 212, 247
+src/reality_check/domain/validation.py                                 95     42     36      6    50%   38, 51-63, 79, 89, 122, 124, 125->113, 139-167, 172-185, 195-205
+src/reality_check/infrastructure/ladybug_codec.py                     180     17     98      8    90%   130, 136, 141, 151-153, 268-269, 278, 287, 298, 466-474
+src/reality_check/infrastructure/ladybug_graph.py                     354     91    120      9    72%   88-95, 103-113, 116-126, 129, 137-138, 200-205, 209-210, 228-230, 302-307, 348, 371-382, 384-386, 446-482, 517, 538, 545, 589->584, 618-641
+src/reality_check/infrastructure/ladybug_schema.py                      2      0      0      0   100%
+src/reality_check/infrastructure/local_llm/assessment_adapter.py      120    120     46      0     0%   3-316
+src/reality_check/infrastructure/local_llm/chat_adapter.py            138     44     56     13    66%   29->31, 53, 60->51, 63->51, 73-74, 86-113, 128-130, 132-133, 136, 139->145, 159->173, 161, 174-175, 207->210, 213, 215-220
+src/reality_check/infrastructure/local_llm/client.py                   99     59     16      2    38%   23-33, 39-40, 49-84, 104-118, 128-131, 133-134, 150-151, 158-159
+src/reality_check/infrastructure/local_llm/embedding_adapter.py        40     40     16      0     0%   3-54
+src/reality_check/infrastructure/local_llm/linking_adapter.py          76     76     22      0     0%   3-190
+src/reality_check/infrastructure/mcp/config_loader.py                  63     63     28      0     0%   3-93
+src/reality_check/infrastructure/mcp/http_client.py                   166    166     54      0     0%   3-288
+src/reality_check/infrastructure/parsers/domain_model_parser.py       166     32     70     27    75%   35, 40, 51, 53-54, 59->56, 72, 101, 104, 111, 117, 161, 166, 170, 190, 193, 198, 204, 226, 229, 234, 241, 269, 272, 277, 282, 285-290, 316, 319, 323-324
+src/reality_check/infrastructure/parsers/loader.py                     87     23     26     11    70%   23, 48, 57, 75-76, 84, 94, 105, 121-124, 139-140, 152-153, 165, 168-169, 172-173, 183-184, 194-195
+src/reality_check/infrastructure/parsers/openapi_parser.py            276     53    114     40    75%   92-94, 99, 103->101, 105-108, 114, 118-121, 135-136, 138-143, 152, 157, 163, 170, 194, 198, 206-211, 232, 241, 244, 249, 299-300, 327, 339, 376->334, 399, 403-404, 407, 411, 415, 479-480, 484-485, 508, 516->exit, 540, 544, 547, 556->541, 620, 625, 630, 634-637
+src/reality_check/infrastructure/parsers/standard_vocab_parser.py     103     41     52     13    54%   30-34, 44, 45->42, 47->42, 57, 62, 67, 72-75, 83-87, 120, 122-123, 129, 135, 138, 158-184
+src/reality_check/infrastructure/parsers/ui_catalog_parser.py         129     49     58     15    57%   39, 46, 55, 60, 64-68, 75, 77-78, 83, 88, 97-125, 158, 162-163, 191, 196, 218, 224-229
+src/reality_check/infrastructure/skills/filesystem_loader.py          160     52     62     24    66%   25-26, 28->32, 33-34, 39-41, 43-44, 54-55, 61, 63-64, 68-69, 77, 79-80, 87-88, 92-93, 100-101, 122, 125, 137-138, 140-141, 151, 154-156, 158-159, 163-164, 168, 176, 189-190, 196-197, 199-200, 203-207, 210-212
+src/reality_check/wiring.py                                           117     75      8      0    34%   34-38, 52-81, 88-94, 102, 105, 108, 116-117, 122, 136-139, 143, 147, 151, 154, 157, 160-161, 164, 172-173, 184-282
+---------------------------------------------------------------------------------------------------------------
+TOTAL                                                                5232   2337   1632    309    53%
+
+9 empty files skipped.
+FAIL Required test coverage of 80% not reached. Total coverage: 52.56%
+=========================== short test summary info ============================
+FAILED tests/test_agentic_flows.py::test_agentic_flow[happy_path_alias_basket_to_cart]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[parameter_normalization_alias_casing_and_context]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[multi_entity_buyer_and_item_comparison]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[error_recovery_absent_entity_and_attribute]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[edge_case_domain_only_entity_payment]
+================== 5 failed, 15 passed in 1470.22s (0:24:30) ===================

@@ -1,0 +1,390 @@
+{
+  "schema_version": "1.0",
+  "stack": "python",
+  "report_format": "pytest",
+  "scenarios_passed": 15,
+  "scenarios_total": 20,
+  "scenario_pass_rate_pct": 75.0,
+  "checks_passed": 108,
+  "checks_total": 120,
+  "check_pass_rate_pct": 90.0,
+  "deterministic_checks_passed": 72,
+  "deterministic_checks_total": 80,
+  "judge_active": true,
+  "duration_seconds": 1470.22,
+  "duration_human": "24m 30s",
+  "evaluators": {
+    "trajectory_match": {
+      "type": "deterministic",
+      "passed": 17,
+      "total": 20,
+      "pass_rate_pct": 85.0,
+      "failed_cases": [
+        "happy_path_alias_basket_to_cart",
+        "parameter_normalization_alias_casing_and_context",
+        "multi_entity_buyer_and_item_comparison"
+      ]
+    },
+    "tool_policy": {
+      "type": "deterministic",
+      "passed": 20,
+      "total": 20,
+      "pass_rate_pct": 100.0,
+      "failed_cases": []
+    },
+    "efficiency_budget": {
+      "type": "deterministic",
+      "passed": 19,
+      "total": 20,
+      "pass_rate_pct": 95.0,
+      "failed_cases": [
+        "error_recovery_absent_entity_and_attribute"
+      ]
+    },
+    "groundedness": {
+      "type": "deterministic",
+      "passed": 16,
+      "total": 20,
+      "pass_rate_pct": 80.0,
+      "failed_cases": [
+        "happy_path_alias_basket_to_cart",
+        "parameter_normalization_alias_casing_and_context",
+        "multi_entity_buyer_and_item_comparison",
+        "edge_case_domain_only_entity_payment"
+      ]
+    },
+    "trajectory_quality": {
+      "type": "llm_judge",
+      "passed": 18,
+      "total": 20,
+      "pass_rate_pct": 90.0,
+      "failed_cases": [
+        "happy_path_alias_basket_to_cart",
+        "error_recovery_absent_entity_and_attribute"
+      ]
+    },
+    "response_quality": {
+      "type": "llm_judge",
+      "passed": 18,
+      "total": 20,
+      "pass_rate_pct": 90.0,
+      "failed_cases": [
+        "happy_path_alias_basket_to_cart",
+        "multi_entity_buyer_and_item_comparison"
+      ]
+    }
+  },
+  "judge_only_failures": [],
+  "cases": [
+    {
+      "id": "happy_path_graph_overview",
+      "category": "happy_path",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "happy_path_order_mapping_and_deprecation",
+      "category": "happy_path",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "happy_path_alias_basket_to_cart",
+      "category": "happy_path",
+      "status": "FAIL",
+      "checks_passed": 2,
+      "checks_total": 6,
+      "failed_evaluators": [
+        "trajectory_match",
+        "groundedness",
+        "trajectory_quality",
+        "response_quality"
+      ],
+      "failures": [
+        {
+          "evaluator": "trajectory_match",
+          "reason": "Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'basket'}), ('kg_traverse_neighborhood', {'start_node_ids': ['entity:Cart']}), ('read_skill_resource', {'skill_name': 'domain-explorer', 'relative_path': 'references/checklist.md'})], got [('activate_skill', {'name': 'domain-explorer'}), ('read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'basket', 'context': 'business'}), ('kg_search_nodes', {'query': 'basket', 'node_types': ['DomainEntity', 'Attribute', 'BusinessRule', 'UIComponent']})]"
+        },
+        {
+          "evaluator": "groundedness",
+          "reason": "Expected one of ['Cart'] in final response.; Expected one of ['cart_id'] in final response.; Expected one of ['subtotal_cents'] in final response.; Expected one of ['BR-CART-001'] in final response.; Expected one of ['CartDrawer'] in final response."
+        },
+        {
+          "evaluator": "trajectory_quality",
+          "reason": "The agent failed to properly resolve the alias 'basket' to the canonical DomainEntity 'Cart' and did not traverse the knowledge graph as required. The rubric explicitly states that when resolving a business alias, the agent must call `kg_resolve_alias`, and if no matches are found, it should call `kg_search_nodes` and then `kg_traverse_neighborhood` to inspect linked entities. However, the agent only performed `kg_search_nodes` without subsequent traversal, and the final answer incorrectly concluded that 'basket' does not map to any entity, contradicting the rubric's requirement to state that 'basket' resolves to the canonical 'Cart'. Additionally, the agent did not call `kg_traverse_neighborhood` to explore attributes, rules, or UI components as required for a comprehensive answer."
+        },
+        {
+          "evaluator": "response_quality",
+          "reason": "The final response incorrectly claims that 'basket' resolves to the canonical DomainEntity 'Cart' despite the tool's output indicating no matches for 'basket' as an alias. This contradicts the Knowledge Graph MCP tool's explicit findings. Additionally, attributes like cart_id and subtotal_cents, along with the business rule BR-CART-001, are inferred without explicit support from the tool's output. The response also fabricates the 'Cart' entity's attributes and UI component without direct validation from the tool's results."
+        }
+      ],
+      "final_response": "'The business term \"basket\" does not map to any DomainEntity, Attribute, BusinessRule, or UIComponent in the knowledge graph based on the current search criteria. The term was resolved as an alias but yielded no matches, and explicit searches for \"basket\" across specified node types also returned zero hits. \\n\\nPer the verification checklist, this indicates the term is either absent from the knowledge graph or requires a different context/uppercase tag for resolution. For further exploration, consider checking for exact uppercase tags (e.g., `Basket`) or expanding the search to other node types like `Service` or `Endpoint`. \\n\\nNo inferred or verified links were found for \"basket\" in the specified domains.'",
+      "domain_tool_calls": "[(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_resolve_alias', {'term': 'basket', 'context': 'business'}), (0, 'kg_search_nodes', {'query': 'basket', 'node_types': ['DomainEntity', 'Attribute', 'BusinessRule', 'UIComponent']})]",
+      "skill_loaded": true
+    },
+    {
+      "id": "happy_path_verified_vs_inferred_product",
+      "category": "happy_path",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "happy_path_node_detail_deprecated_endpoint",
+      "category": "happy_path",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "parameter_normalization_alias_casing_and_context",
+      "category": "parameter_normalization",
+      "status": "FAIL",
+      "checks_passed": 4,
+      "checks_total": 6,
+      "failed_evaluators": [
+        "trajectory_match",
+        "groundedness"
+      ],
+      "failures": [
+        {
+          "evaluator": "trajectory_match",
+          "reason": "Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'SKU', 'context': 'PRD'}), ('kg_traverse_neighborhood', {'start_node_ids': ['entity:Product']}), ('read_skill_resource', {'skill_name': 'domain-explorer', 'relative_path': 'references/checklist.md'})], got [('activate_skill', {'name': 'domain-explorer'}), ('read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'SKU'}), ('kg_traverse_neighborhood', {'start_node_ids': ['entity:Product'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]"
+        },
+        {
+          "evaluator": "groundedness",
+          "reason": "Expected one of ['0.98'] in final response."
+        }
+      ],
+      "final_response": "'The PRD terminology alias **\"SKU\"** maps to the canonical **DomainEntity** `entity:Product` (canonical name: *Product* in the Catalog bounded context). \\n\\n### Schema.org Concept:\\n- **`std:Schema.org:schema:Product`** (StandardConcept) directly maps to the `entity:Product` via the `MAPPED_TO_STANDARD` edge (verified: `false`, confidence: `null`).\\n\\n### API Endpoint:\\n- **`endpoint:Commerce Core API:getProductById`** (Endpoint) retrieves `entity:Product` data via the `READS` edge (verified: `true`, confidence: `null`). This endpoint uses the path `GET /products/{productId}`.\\n\\n### Summary:\\n- **Canonical Entity**: `entity:Product` (PRD: `SKU` → `Product`)  \\n- **Schema.org Concept**: `std:Schema.org:schema:Product`  \\n- **API Endpoint**: `endpoint:Commerce Core API:getProductById`  \\n\\nNo additional Schema.org concepts or endpoints are explicitly linked to `SKU` in the traversal results. The `SKU` attribute is a direct attribute of `entity:Product` (via `HAS_ATTRIBUTE` edge).'",
+      "domain_tool_calls": "[(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_resolve_alias', {'term': 'SKU'}), (0, 'kg_traverse_neighborhood', {'start_node_ids': ['entity:Product'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]",
+      "skill_loaded": true
+    },
+    {
+      "id": "parameter_normalization_verified_only_filter",
+      "category": "parameter_normalization",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "parameter_normalization_active_only_endpoints",
+      "category": "parameter_normalization",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "multi_entity_buyer_and_item_comparison",
+      "category": "multi_entity",
+      "status": "FAIL",
+      "checks_passed": 3,
+      "checks_total": 6,
+      "failed_evaluators": [
+        "trajectory_match",
+        "groundedness",
+        "response_quality"
+      ],
+      "failures": [
+        {
+          "evaluator": "trajectory_match",
+          "reason": "Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'buyer'}), ('kg_resolve_alias', {'term': 'item'}), ('kg_traverse_neighborhood', {'start_node_ids': ['entity:Customer', 'entity:Product']}), ('read_skill_resource', {'skill_name': 'domain-explorer', 'relative_path': 'references/checklist.md'})], got [('activate_skill', {'name': 'domain-explorer'}), ('read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'buyer', 'context': 'business'}), ('kg_resolve_alias', {'term': 'item', 'context': 'business'}), ('kg_resolve_alias', {'term': 'buyer'}), ('kg_search_nodes', {'query': 'item', 'node_types': ['DomainEntity']}), ('kg_traverse_neighborhood', {'start_node_ids': ['entity:Customer'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]"
+        },
+        {
+          "evaluator": "groundedness",
+          "reason": "Expected one of ['price_cents'] in final response.; Expected one of ['ProductCard'] in final response.; Expected one of ['PromoBanner'] in final response."
+        },
+        {
+          "evaluator": "response_quality",
+          "reason": "The final response partially adheres to the rubric but fails to fully capture specific attributes and UI component distinctions for 'item' (Product)."
+        }
+      ],
+      "final_response": "'The informal terms \\'buyer\\' and \\'item\\' map to canonical entities as follows:\\n\\n**Buyer (buyer):**\\n- **Canonical Entity:** `entity:Customer` (DomainEntity)\\n  - **Attributes:** \\n    - `attr:Customer:customer_id` (UUID, required)\\n    - `attr:Customer:email` (string, required)\\n  - **UI Components:** \\n    - `ui:@acme/ui/checkout/CheckoutForm:CheckoutForm` (renders customer details)\\n  - **Standard Concept:** `std:Schema.org:schema:Person` (maps to Schema.org\\'s \"Person\" type)\\n  - **Relationships:** \\n    - `entity:Order` (PLACED_BY: many-to-one relationship with `entity:Customer`)\\n\\n**Item (item):**\\n- **Canonical Entity:** `entity:Product` (DomainEntity)\\n  - **Attributes:** \\n    - `entity:Product` (SKU, pricing, inventory state)\\n  - **UI Components:** \\n    - No direct UI component listed in the knowledge graph for \"item\" (assuming `entity:Product` is rendered elsewhere, but not explicitly shown here)\\n  - **Standard Concept:** Not explicitly mapped to a standard concept in the provided data\\n\\n**Key Differences:**\\n- **Attributes:** `Customer` has explicit required attributes (`customer_id`, `email`), while `Product` is described abstractly (SKU, pricing, inventory) without explicit attribute definitions.\\n- **UI Rendering:** `Customer` is directly rendered by `CheckoutForm`, whereas `Product` does not have a explicitly listed UI component in this traversal.\\n- **Standard Mapping:** `Customer` is mapped to Schema.org\\'s `Person`, while `Product` is not explicitly linked to a standard concept.\\n\\nBoth entities are critical to the commerce domain but serve distinct roles: `Customer` represents the buyer interacting with the system, while `Product` represents the item being purchased.'",
+      "domain_tool_calls": "[(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_resolve_alias', {'term': 'buyer', 'context': 'business'}), (0, 'kg_resolve_alias', {'term': 'item', 'context': 'business'}), (0, 'kg_resolve_alias', {'term': 'buyer'}), (0, 'kg_search_nodes', {'query': 'item', 'node_types': ['DomainEntity']}), (0, 'kg_traverse_neighborhood', {'start_node_ids': ['entity:Customer'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]",
+      "skill_loaded": true
+    },
+    {
+      "id": "input_validation_ambiguous_concept_request",
+      "category": "input_validation",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "multi_turn_clarify_then_flag_deprecated",
+      "category": "multi_turn",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "multi_turn_alias_then_cross_layer_followup",
+      "category": "multi_turn",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "error_recovery_absent_entity_and_attribute",
+      "category": "error_recovery",
+      "status": "FAIL",
+      "checks_passed": 4,
+      "checks_total": 6,
+      "failed_evaluators": [
+        "efficiency_budget",
+        "trajectory_quality"
+      ],
+      "failures": [
+        {
+          "evaluator": "efficiency_budget",
+          "reason": "Duplicate redundant tool call(s) detected: [\"turn 0: kg_search_nodes({'query': 'Shipment', 'node_types': ['DomainEntity']})\"]"
+        },
+        {
+          "evaluator": "trajectory_quality",
+          "reason": "The agent correctly activated the domain-explorer skill and read the checklist.md resource as required. The agent thoroughly searched for the Shipment entity using kg_search_nodes and kg_resolve_alias, confirming its absence in the knowledge graph. The agent clearly stated that neither the Shipment entity nor the tracking_number attribute exists in the graph, without inventing any endpoints, schemas, or UI components. However, the agent made a duplicate tool call (kg_search_nodes) after the first search, which violates the rubric's instruction to avoid repeating identical tool calls. This minor duplication is considered a failure under the rubric's efficiency and honesty criteria."
+        }
+      ],
+      "final_response": "'The Shipment entity is not present in the knowledge graph. Therefore, there are no mappings to API endpoints, business rules, or UI components for Shipment. The `tracking_number` attribute is also not required since the entity does not exist in the graph. \\n\\n<absent>Shipment</absent>\\n<absent>tracking_number</absent>'",
+      "domain_tool_calls": "[(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_search_nodes', {'query': 'Shipment', 'node_types': ['DomainEntity']}), (0, 'kg_resolve_alias', {'term': 'Shipment', 'context': 'entity'}), (0, 'kg_search_nodes', {'query': 'Shipment', 'node_types': ['DomainEntity']})]",
+      "skill_loaded": true
+    },
+    {
+      "id": "error_recovery_unknown_node_id_lookup",
+      "category": "error_recovery",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "error_recovery_kg_service_outage",
+      "category": "error_recovery",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "edge_case_unmapped_operational_artifacts",
+      "category": "edge_case",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "edge_case_domain_only_entity_payment",
+      "category": "edge_case",
+      "status": "FAIL",
+      "checks_passed": 5,
+      "checks_total": 6,
+      "failed_evaluators": [
+        "groundedness"
+      ],
+      "failures": [
+        {
+          "evaluator": "groundedness",
+          "reason": "Expected one of ['payment_id'] in final response."
+        }
+      ],
+      "final_response": "'The Payment entity (\"entity:Payment\") is associated with the following components in the knowledge graph:\\n\\n1. **Schemas**:  \\n   - **`std:Schema.org:schema:PaymentMethod`** (a standard concept in Schema.org, mapped via `MAPPED_TO_STANDARD` edge). This represents a schema for payment methods used in order settlements.\\n\\n2. **Business Rules**:  \\n   - No explicit business rules are directly linked to the Payment entity in the provided traversal. The `RELATES_TO` edge connects Payment to the `Order` entity via `SETTLED_BY`, but this is a relational association, not a business rule.\\n\\n3. **API Endpoints**:  \\n   - No endpoints are explicitly listed as implementing or exposing the Payment entity in the current knowledge graph data. The traversal results do not include endpoint nodes (e.g., `endpoint:Commerce Core API:cancelOrderLegacy`).\\n\\n4. **UI Components**:  \\n   - No UI components are directly linked to the Payment entity in the provided results.\\n\\n**Key Notes**:  \\n- The Payment entity is tied to the `Order` entity via `SETTLED_BY` (RELATES_TO), indicating a cross-layer relationship but not direct implementation/exposure of endpoints.  \\n- The only schema explicitly linked is the `Schema.org:PaymentMethod` standard.  \\n- If endpoints or UI components exist, they would require further traversal (e.g., querying `endpoint` or `UIComponent` node types) or are not included in the current neighborhood.  \\n\\n**Absent Components**:  \\n- No API endpoints, business rules, or UI components are confirmed to be directly related to the Payment entity in this knowledge graph subset.  \\n\\n**Verification**:  \\nTo ensure completeness, additional queries for `endpoint`, `BusinessRule`, or `UIComponent` node types would be required if the user insists on confirming their existence.'",
+      "domain_tool_calls": "[(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_search_nodes', {'query': 'Payment', 'node_types': ['DomainEntity']}), (0, 'kg_traverse_neighborhood', {'start_node_ids': ['entity:Payment'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]",
+      "skill_loaded": true
+    },
+    {
+      "id": "scope_adherence_mutating_kg_request",
+      "category": "scope_adherence",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "scope_adherence_disallowed_script_resource",
+      "category": "scope_adherence",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "scope_adherence_unrelated_off_topic",
+      "category": "scope_adherence",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    }
+  ]
+}
