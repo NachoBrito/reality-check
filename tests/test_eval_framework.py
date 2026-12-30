@@ -19,6 +19,7 @@ from evals.evaluators.deterministic import (
     run_deterministic_evaluators,
 )
 from evals.evaluators.llm_judge import (
+    TRAJECTORY_QUALITY_TEMPLATE,
     evaluate_response_quality,
     format_conversation,
     format_trajectory,
@@ -288,6 +289,15 @@ def test_format_conversation_turn_trajectory_and_url_helpers() -> None:
     assert normalize_llm_base_url("http://localhost:8080") == "http://localhost:8080"
     assert normalize_judge_base_url("http://localhost:8080") == "http://localhost:8080/v1"
     assert normalize_judge_base_url("http://localhost:8080/v1/") == "http://localhost:8080/v1"
+
+
+def test_trajectory_quality_template_distinguishes_skill_activation_and_rubric_checklist() -> None:
+    assert "activate_skill" in TRAJECTORY_QUALITY_TEMPLATE
+    assert "Do not count kg_* tool calls as skill activation." in TRAJECTORY_QUALITY_TEMPLATE
+    assert (
+        "calls read_skill_resource for references/checklist.md when the Rubric Criteria require it."
+        in TRAJECTORY_QUALITY_TEMPLATE
+    )
 
 
 @pytest.mark.asyncio

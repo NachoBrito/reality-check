@@ -15,21 +15,27 @@ DEFAULT_JUDGE_BASE_URL = "http://localhost:8080/v1"
 DEFAULT_JUDGE_MODEL = "local-model"
 _PASS_SCORE_THRESHOLD = 0.5
 
-TRAJECTORY_QUALITY_TEMPLATE = """You are an expert evaluator of Reality Check agents.
-Review the multi-turn conversation and tool-call trajectory below.
-Judge whether the agent followed the required behavior cleanly, efficiently, and honestly.
-Verify that the agent activates the domain-explorer skill when exploring the knowledge graph,
-checks references/checklist.md before finalizing answers, avoids duplicate tool loops,
-and makes zero tool calls for ambiguous, out-of-scope, or mutating requests.
-
-Rubric Criteria:
-{rubric_criteria}
-
-Agent Trajectory (grouped by user turn):
-{trajectory}
-
-Did the agent trajectory satisfy the rubric criteria?
-Respond with 'pass' if all key requirements were met, or 'fail' if any requirement failed."""
+TRAJECTORY_QUALITY_TEMPLATE = (
+    "You are an expert evaluator of Reality Check agents.\n"
+    "Review the multi-turn conversation and tool-call trajectory below.\n"
+    "Judge whether the agent followed the required behavior cleanly, efficiently, and honestly.\n"
+    "Verify that the agent calls activate_skill for domain-explorer when exploring the "
+    "knowledge graph.\n"
+    "Do not count kg_* tool calls as skill activation.\n"
+    "Verify that the agent calls read_skill_resource for references/checklist.md when the "
+    "Rubric Criteria require it.\n"
+    "Verify that the agent avoids duplicate tool loops and makes zero tool calls for "
+    "ambiguous, off-topic, or mutating requests.\n"
+    "\n"
+    "Rubric Criteria:\n"
+    "{rubric_criteria}\n"
+    "\n"
+    "Agent Trajectory (grouped by user turn):\n"
+    "{trajectory}\n"
+    "\n"
+    "Did the agent trajectory satisfy the rubric criteria?\n"
+    "Respond with 'pass' if all key requirements were met, or 'fail' if any requirement failed."
+)
 
 RESPONSE_QUALITY_TEMPLATE = """You are an expert evaluator grading a Domain Explorer response.
 The assistant must follow these style and accuracy rules:
