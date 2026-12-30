@@ -26,7 +26,8 @@ Follow these rules in order to inspect the knowledge graph accurately and within
    If the user also asks for attributes, rules, endpoints, schemas, or UI components, call `kg_traverse_neighborhood` with every resolved entity ID.
    Include every resolved entity ID from all alias calls in one `start_node_ids` list.
    If `kg_resolve_alias` returns zero matches, call `kg_search_nodes`.
-5. For a named entity or artifact, call `kg_search_nodes` first to get its exact node ID.
+5. For every named entity or artifact in the prompt, call `kg_search_nodes` first to get its exact node ID.
+   If the prompt names multiple entities or artifacts, search every one before you call `kg_traverse_neighborhood`.
    Omit `node_types` unless the user asks for one specific node type.
    If the user asks about linked domain entities, attributes, endpoints, rules, schemas, or UI components, call `kg_traverse_neighborhood` next.
    Call `kg_traverse_neighborhood` for artifact-to-entity queries even when a node description says unmapped.

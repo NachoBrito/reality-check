@@ -110,6 +110,7 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     assert "call `kg_search_nodes` instead of `kg_resolve_alias`" in doc.instructions
     assert "never pass generic words such as `business`" in doc.instructions
     assert "Include every resolved entity ID from all alias calls" in doc.instructions
+    assert "search every one before you call `kg_traverse_neighborhood`" in doc.instructions
     assert "description says unmapped" in doc.instructions
     assert 'Keep `direction` set to `"both"`' in doc.instructions
     assert "Do not set `edge_types` for entity mapping or cross-layer queries." in doc.instructions
@@ -128,5 +129,8 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     assert "exact confidence decimals" in checklist.content
     assert "0.98" not in checklist.content
     assert "omit those excluded artifacts" in checklist.content
+    assert "Search every named entity or artifact before you report that it is absent" in (
+        checklist.content
+    )
     assert "tracking_number" in checklist.content
     assert "hypothetical example paths" in checklist.content

@@ -10,6 +10,7 @@ Verify every item below before you send your final answer:
 - When tool outputs include cross-layer links, separate verified links (`verified: true`) from inferred links (`verified: false`).
 - When tool outputs include confidence scores, report exact confidence decimals from those outputs only.
 - When a filter excludes inferred or deprecated artifacts, omit those excluded artifacts from your answer.
-- State clearly when an entity, attribute, rule, endpoint, or UI component is absent from the knowledge graph.
+- Search every named entity or artifact before you report that it is absent from the knowledge graph.
+- State clearly when a searched entity, attribute, rule, endpoint, or UI component is absent from the knowledge graph.
 - Quote absent identifiers from the user prompt verbatim, such as `tracking_number`, and never invent missing artifacts.
 - Never write hypothetical example paths, endpoints, or names for absent artifacts or during a service outage.
