@@ -19,7 +19,8 @@ Follow these rules in order to inspect the knowledge graph accurately and within
 3. If the user supplies an exact node ID to inspect one node, call `kg_get_node`.
    For cross-layer entity mapping or follow-up mapping questions, call `kg_traverse_neighborhood` instead of `kg_get_node`.
 4. If the user mentions an informal business alias, call `kg_resolve_alias`.
-   Pass `context`, such as `PRD`, only if the user writes that exact glossary tag in the prompt.
+   For named API endpoints, schemas, or UI components, call `kg_search_nodes` instead of `kg_resolve_alias`.
+   Pass `context` only if the user writes an exact glossary tag in the prompt.
    Omit `context` otherwise and never pass generic words such as `business`.
    If the turn asks only to resolve an alias, do not call `kg_traverse_neighborhood` or `kg_get_node`.
    If the user also asks for attributes, rules, endpoints, schemas, or UI components, call `kg_traverse_neighborhood` with every resolved entity ID.
@@ -37,4 +38,5 @@ Follow these rules in order to inspect the knowledge graph accurately and within
    Set `verified_only` to `true` only if the user excludes inferred links.
    Set `include_deprecated` to `false` only if the user excludes deprecated endpoints.
 7. If a knowledge graph tool returns a service outage error, stop immediately without retries.
-   Tell the user that the knowledge graph service is unavailable.
+   Report only that the knowledge graph service is unavailable.
+   Do not guess entities, endpoints, rules, deprecation flags, or confidence scores.

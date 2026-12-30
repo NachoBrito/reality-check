@@ -106,17 +106,27 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     assert "Skip `kg_get_overview`" in doc.instructions
     assert "instead of `kg_get_node`" in doc.instructions
     assert "exact glossary tag" in doc.instructions
+    assert "PRD" not in doc.instructions
+    assert "call `kg_search_nodes` instead of `kg_resolve_alias`" in doc.instructions
     assert "never pass generic words such as `business`" in doc.instructions
     assert "Include every resolved entity ID from all alias calls" in doc.instructions
     assert "description says unmapped" in doc.instructions
     assert 'Keep `direction` set to `"both"`' in doc.instructions
     assert "Do not set `edge_types` for entity mapping or cross-layer queries." in doc.instructions
     assert "service outage" in doc.instructions
+    assert (
+        "Do not guess entities, endpoints, rules, deprecation flags, or confidence scores."
+        in doc.instructions
+    )
     assert "Batch multiple seed IDs" in doc.instructions
 
     checklist = repo.read_resource("domain-explorer", "references/checklist.md")
+    assert "If a tool reports a service outage, report unavailability only." in checklist.content
+    assert "During a service outage, write zero entities" in checklist.content
     assert "Include every returned endpoint" in checklist.content
+    assert "When tool outputs include confidence scores" in checklist.content
     assert "exact confidence decimals" in checklist.content
+    assert "0.98" not in checklist.content
     assert "omit those excluded artifacts" in checklist.content
     assert "tracking_number" in checklist.content
     assert "hypothetical example paths" in checklist.content
