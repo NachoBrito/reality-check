@@ -54,6 +54,11 @@ _EMPTY_RETRY_PROMPT = (
 )
 _MAX_TRUNCATED_CONTINUATIONS = 2
 _MIN_MULTI_ALIAS_ENTITIES = 2
+_MIN_TRAVERSALS_TO_DEDUPE = 2
+_SUPERSEDED_TRAVERSAL_JSON = (
+    '{"superseded":true,'
+    '"note":"Superseded by a later kg_traverse_neighborhood call covering the same seeds."}'
+)
 _TRUNCATED_CONTINUE_PROMPT = (
     "Your previous reply reached the output length limit and stopped early. "
     "Continue from the exact stopping point. Do not repeat earlier text."
@@ -315,6 +320,50 @@ def _inject_untraversed_resolved_entities(
         compacted["next_step"] = f"{existing_next} {reminder}"
     else:
         compacted["next_step"] = reminder
+
+
+def _extract_traversal_seeds(msg: ChatMessage) -> set[str] | None:
+    if msg.role is not ChatRole.TOOL or msg.tool_name != TOOL_TRAVERSE_NEIGHBORHOOD:
+        return None
+    decoded = _try_decode_json_dict(msg.content)
+    if decoded is None:
+        return None
+    seeds = _string_set(decoded.get("seed_node_ids"))
+    return seeds or None
+
+
+def _compact_superseded_traversals_for_llm(
+    turn_messages: list[ChatMessage],
+) -> tuple[ChatMessage, ...]:
+    """Replace superseded earlier traversal payloads in model inputs to save context tokens."""
+    seeds_by_index = [
+        (idx, seeds)
+        for idx, msg in enumerate(turn_messages)
+        if (seeds := _extract_traversal_seeds(msg)) is not None
+    ]
+    if len(seeds_by_index) < _MIN_TRAVERSALS_TO_DEDUPE:
+        return tuple(turn_messages)
+
+    superseded_indices: set[int] = set()
+    covered_later: set[str] = set()
+    for idx, seeds in reversed(seeds_by_index):
+        if seeds <= covered_later:
+            superseded_indices.add(idx)
+        covered_later.update(seeds)
+
+    if not superseded_indices:
+        return tuple(turn_messages)
+    return tuple(
+        ChatMessage(
+            role=msg.role,
+            content=_SUPERSEDED_TRAVERSAL_JSON,
+            tool_call_id=msg.tool_call_id,
+            tool_name=msg.tool_name,
+        )
+        if idx in superseded_indices
+        else msg
+        for idx, msg in enumerate(turn_messages)
+    )
 
 
 def _record_kg_tool_state(
@@ -865,7 +914,12 @@ class AgentChatService:
                 msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
                 raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
 
-            model_messages = (system_msg, *history, *tracker.turn_messages, *retry_messages)
+            model_messages = (
+                system_msg,
+                *history,
+                *_compact_superseded_traversals_for_llm(tracker.turn_messages),
+                *retry_messages,
+            )
             visible_tools = self._visible_tools(
                 prior_skills | tracker.activated_skills,
                 prior_resources | tracker.read_resources,

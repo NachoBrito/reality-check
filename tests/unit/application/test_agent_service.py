@@ -1399,3 +1399,84 @@ def test_agent_guards_premature_search_only_stop_once_and_skips_empty_hits() -> 
     )
     assert bounded_outcome.response_text == "Second answer accepted."
     assert bounded_outcome.steps_used == 5
+
+
+def test_agent_compacts_superseded_traversal_payloads_in_model_messages_only() -> None:
+    import json  # noqa: PLC0415
+
+    repo = InMemoryKnowledgeGraphRepository()
+    repo.nodes["entity:Order"] = DomainEntity(
+        node_id="entity:Order",
+        entity_id="Order",
+        canonical_name="Order",
+        bounded_context="checkout",
+        description="Order entity",
+    )
+    repo.nodes["entity:Product"] = DomainEntity(
+        node_id="entity:Product",
+        entity_id="Product",
+        canonical_name="Product",
+        bounded_context="catalog",
+        description="Product entity",
+    )
+    kg_client = InProcessKnowledgeGraphMcpClient(KnowledgeGraphMcpService(repository=repo))
+    llm = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            "t1",
+                            "kg_traverse_neighborhood",
+                            '{"start_node_ids": ["entity:Order"], "max_hops": 1}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            "t2",
+                            "kg_traverse_neighborhood",
+                            '{"start_node_ids": ["entity:Order", "entity:Product"], "max_hops": 1}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                ("Combined answer.",),
+                ChatModelTurnResult(text="Combined answer."),
+            ),
+        )
+    )
+    service = AgentChatService(llm_provider=llm, mcp_clients=(kg_client,))
+    outcome = service.run_turn(
+        prompt=UserChatPrompt(message="Compare Order and Product", turn_id="t-dedupe-trav"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    assert outcome.response_text == "Combined answer."
+
+    # Third LLM call sees the superseded first traversal compacted and the second intact.
+    step3_tool_msgs = [m for m in llm.calls[2][0] if m.role.value == "tool"]
+    assert len(step3_tool_msgs) == 2
+    first_for_llm = json.loads(step3_tool_msgs[0].content)
+    second_for_llm = json.loads(step3_tool_msgs[1].content)
+    assert first_for_llm["superseded"] is True
+    assert "nodes" not in first_for_llm
+    assert "entity:Product" in second_for_llm["seed_node_ids"]
+
+    # Updated history preserves the full unmodified first traversal payload for auditability.
+    history_tool_msgs = [m for m in outcome.updated_history if m.role.value == "tool"]
+    assert len(history_tool_msgs) == 2
+    first_in_history = json.loads(history_tool_msgs[0].content)
+    assert "superseded" not in first_in_history
+    assert first_in_history["seed_node_ids"] == ["entity:Order"]
