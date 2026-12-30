@@ -365,6 +365,8 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     search_schema = json.loads(tools[TOOL_SEARCH_NODES].input_schema_json)
     node_types_prop = search_schema["properties"]["node_types"]
     assert node_types_prop["items"]["enum"] == [nt.value for nt in NodeType]
+    assert node_types_prop["uniqueItems"] is True
+    assert node_types_prop["maxItems"] == len(NodeType)
     assert "Omit this field to search all node types." in node_types_prop["description"]
 
     alias_tool = tools[TOOL_RESOLVE_ALIAS]
@@ -377,6 +379,8 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     traverse_schema = json.loads(tools[TOOL_TRAVERSE_NEIGHBORHOOD].input_schema_json)
     traverse_props = traverse_schema["properties"]
     assert traverse_props["edge_types"]["items"]["enum"] == [et.value for et in EdgeType]
+    assert traverse_props["edge_types"]["uniqueItems"] is True
+    assert traverse_props["edge_types"]["maxItems"] == len(EdgeType)
     assert "entity:Product" in traverse_props["start_node_ids"]["description"]
     verified_desc = traverse_props["verified_only"]["description"]
     assert "Set to true only if the user excludes inferred links." in verified_desc

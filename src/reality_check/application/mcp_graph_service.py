@@ -84,6 +84,8 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                 "node_types": {
                     "type": "array",
                     "items": {"type": "string", "enum": [nt.value for nt in NodeType]},
+                    "uniqueItems": True,
+                    "maxItems": len(NodeType),
                     "description": (
                         "Optional list of exact NodeType values. "
                         "Omit this field to search all node types."
@@ -181,6 +183,8 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                 "edge_types": {
                     "type": "array",
                     "items": {"type": "string", "enum": [et.value for et in EdgeType]},
+                    "uniqueItems": True,
+                    "maxItems": len(EdgeType),
                     "description": (
                         "Optional list of exact EdgeType values. "
                         "Omit this field to traverse all edge types."

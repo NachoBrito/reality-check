@@ -423,3 +423,78 @@ def test_base_system_prompt_enforces_activation_refusal_and_grounding_rules() ->
     assert "confidence decimals" in system_prompt
     assert "never fabricate endpoints, schemas, rules, or UI components." in system_prompt
     assert "omit them from your answer." in system_prompt
+
+
+def test_agent_gates_skill_allowed_tools_until_activated_and_persists_across_turns() -> None:
+    kg_client = _make_kg_client()
+    skill_doc = AgentSkillDocument(
+        metadata=AgentSkillMetadata(
+            name="domain-explorer",
+            description="Inspect domain concepts.",
+            allowed_tools=("kg_get_overview", "kg_search_nodes"),
+        ),
+        instructions="Follow steps.",
+        available_resources=("references/checklist.md",),
+    )
+    skill_repo = FakeSkillRepository(
+        documents=(skill_doc,),
+        resources={("domain-explorer", "references/checklist.md"): "Check rules."},
+    )
+    llm = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            call_id="c0",
+                            tool_name="activate_skill",
+                            arguments_json='{"name": "missing-skill"}',
+                        ),
+                        ChatToolCall(
+                            call_id="c1",
+                            tool_name="activate_skill",
+                            arguments_json='{"name": "domain-explorer"}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (("Activated.",), ChatModelTurnResult(text="Activated.")),
+            (("Follow-up answered.",), ChatModelTurnResult(text="Follow-up answered.")),
+        )
+    )
+    service = AgentChatService(
+        llm_provider=llm,
+        mcp_clients=(kg_client,),
+        skill_repository=skill_repo,
+    )
+    first_outcome = service.run_turn(
+        prompt=UserChatPrompt(message="Inspect Cart", turn_id="t-gate-1"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    step1_tools = [t.qualified_name for t in llm.calls[0][1]]
+    assert step1_tools[0] == "activate_skill"
+    assert "read_skill_resource" not in step1_tools
+    assert "kg_search_nodes" not in step1_tools
+    assert "kg_get_overview" not in step1_tools
+    assert "kg_get_node" in step1_tools
+
+    step2_tools = [t.qualified_name for t in llm.calls[1][1]]
+    assert "read_skill_resource" in step2_tools
+    assert "kg_search_nodes" in step2_tools
+    assert "kg_get_overview" in step2_tools
+
+    service.run_turn(
+        prompt=UserChatPrompt(message="Now traverse it", turn_id="t-gate-2"),
+        history=first_outcome.updated_history,
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    turn2_tools = [t.qualified_name for t in llm.calls[2][1]]
+    assert "read_skill_resource" in turn2_tools
+    assert "kg_search_nodes" in turn2_tools
+    assert "kg_get_overview" in turn2_tools

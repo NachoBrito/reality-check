@@ -97,7 +97,7 @@ def _build_skill_tool_definitions() -> tuple[McpToolDefinition, ...]:
             raw_name=TOOL_ACTIVATE_SKILL,
             qualified_name=TOOL_ACTIVATE_SKILL,
             description=(
-                "Load the full Markdown instructions and list of read-only bundled resources "
+                "Load the full Markdown instructions, tools, and read-only bundled resources "
                 "for an available Agent Skill."
             ),
             input_schema_json=activate_schema,
@@ -129,6 +129,10 @@ class AgentChatService:
         self._skills = skill_repository
         self._bounds = bounds or AgentTurnBounds()
         self._tools, self._tool_routes = self._build_tool_registry()
+        self._skill_allowed_tools = self._build_skill_allowed_tools()
+        self._gated_tool_names: frozenset[str] = frozenset(
+            name for allowed in self._skill_allowed_tools.values() for name in allowed
+        )
 
     @property
     def bounds(self) -> AgentTurnBounds:
@@ -160,8 +164,58 @@ class AgentChatService:
         routes = {
             tool.qualified_name: (clients_by_id[tool.server_id], tool.raw_name) for tool in resolved
         }
-        all_tools = (*resolved, *_build_skill_tool_definitions()) if has_skills else resolved
+        all_tools = (*_build_skill_tool_definitions(), *resolved) if has_skills else resolved
         return all_tools, routes
+
+    def _build_skill_allowed_tools(self) -> dict[str, frozenset[str]]:
+        if self._skills is None:
+            return {}
+        return {
+            skill.name: frozenset(skill.allowed_tools)
+            for skill in self._skills.list_skills()
+            if skill.allowed_tools
+        }
+
+    def _prior_activated_skills(self, history: tuple[ChatMessage, ...]) -> set[str]:
+        activated: set[str] = set()
+        for msg in history:
+            if msg.role is not ChatRole.TOOL or msg.tool_name != TOOL_ACTIVATE_SKILL:
+                continue
+            try:
+                decoded: object = json.loads(msg.content)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(decoded, dict):
+                name = decoded.get("name")
+                if isinstance(name, str) and name in self._skill_allowed_tools:
+                    activated.add(name)
+        return activated
+
+    def _is_tool_visible(
+        self,
+        tool_name: str,
+        activated_skills: set[str],
+        unlocked_tools: set[str],
+    ) -> bool:
+        if tool_name == TOOL_READ_SKILL_RESOURCE:
+            return bool(activated_skills)
+        if tool_name in self._gated_tool_names:
+            return tool_name in unlocked_tools
+        return True
+
+    def _visible_tools(self, activated_skills: set[str]) -> tuple[McpToolDefinition, ...]:
+        if not self._gated_tool_names:
+            return self._tools
+        unlocked = {
+            tool_name
+            for skill_name in activated_skills
+            for tool_name in self._skill_allowed_tools.get(skill_name, frozenset())
+        }
+        return tuple(
+            tool
+            for tool in self._tools
+            if self._is_tool_visible(tool.qualified_name, activated_skills, unlocked)
+        )
 
     def _build_system_message(self) -> ChatMessage:
         prompt = _BASE_SYSTEM_PROMPT
@@ -343,6 +397,7 @@ class AgentChatService:
         user_msg = ChatMessage(role=ChatRole.USER, content=prompt.message.strip())
         tracker.turn_messages.append(user_msg)
         system_msg = self._build_system_message()
+        prior_skills = self._prior_activated_skills(history)
 
         for step in range(1, self._bounds.max_steps + 1):
             if is_cancelled():
@@ -352,6 +407,7 @@ class AgentChatService:
                 raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
 
             model_messages = (system_msg, *history, *tracker.turn_messages)
+            visible_tools = self._visible_tools(prior_skills | tracker.activated_skills)
 
             def _emit(chunk: str) -> None:
                 if not chunk or is_cancelled():
@@ -361,7 +417,7 @@ class AgentChatService:
 
             step_result = self._llm.stream_completion(
                 model_messages,
-                self._tools,
+                visible_tools,
                 _emit,
                 is_cancelled,
             )
