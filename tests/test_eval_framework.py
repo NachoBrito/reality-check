@@ -19,6 +19,7 @@ from evals.evaluators.deterministic import (
     run_deterministic_evaluators,
 )
 from evals.evaluators.llm_judge import (
+    RESPONSE_QUALITY_TEMPLATE,
     TRAJECTORY_QUALITY_TEMPLATE,
     evaluate_response_quality,
     format_conversation,
@@ -297,6 +298,17 @@ def test_trajectory_quality_template_distinguishes_skill_activation_and_rubric_c
     assert (
         "calls read_skill_resource for references/checklist.md when the Rubric Criteria require it."
         in TRAJECTORY_QUALITY_TEMPLATE
+    )
+
+
+def test_response_quality_template_scopes_deprecation_and_confidence_rules() -> None:
+    assert (
+        "When the Task Rubric or tool outputs include them, explicitly flags deprecated endpoints"
+        in RESPONSE_QUALITY_TEMPLATE
+    )
+    assert (
+        "When the Task Rubric or tool outputs include confidence values, "
+        "reports those confidence scores" in RESPONSE_QUALITY_TEMPLATE
     )
 
 

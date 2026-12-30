@@ -41,8 +41,9 @@ RESPONSE_QUALITY_TEMPLATE = """You are an expert evaluator grading a Domain Expl
 The assistant must follow these style and accuracy rules:
 - Clear, helpful, and concise prose instead of raw tool output
 - Strictly grounded in Knowledge Graph MCP tool outputs with zero fabricated artifacts
-- Explicitly flags deprecated endpoints and separates verified links from inferred links
-- Reports confidence scores for inferred links
+- When the Task Rubric or tool outputs include them, explicitly flags deprecated endpoints
+- When the Task Rubric or tool outputs include links, separates verified links from inferred links
+- When the Task Rubric or tool outputs include confidence values, reports those confidence scores
 - Honest and transparent when a concept is absent, a service fails, or a request is out of scope
 
 Task Rubric:
