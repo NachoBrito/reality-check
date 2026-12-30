@@ -395,9 +395,9 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert traverse_props["edge_types"]["uniqueItems"] is True
     assert traverse_props["edge_types"]["maxItems"] == len(EdgeType)
     edge_types_desc = traverse_props["edge_types"]["description"]
-    assert "Always omit this field for cross-layer or multi-artifact queries" in edge_types_desc
-    assert "APPLIES_TO" in edge_types_desc
-    assert "HAS_ATTRIBUTE" in edge_types_desc
+    assert "Do not set this field for entity mapping or cross-layer queries." in edge_types_desc
+    assert "Omit edge_types to return all connected edge types." in edge_types_desc
+    assert "ALL CAPS" in edge_types_desc
     assert "entity:Product" in traverse_props["start_node_ids"]["description"]
     direction_desc = traverse_props["direction"]["description"]
     for edge_label in ("WRITES", "READS", "IMPLEMENTS", "RENDERS", "APPLIES_TO"):
@@ -447,6 +447,7 @@ def test_search_and_alias_results_include_traversal_next_step_only_when_non_empt
     assert hit_alias_payload["edges_included"] is False
     assert "kg_traverse_neighborhood" in hit_alias_payload["next_step"]
     assert "stop here" in hit_alias_payload["next_step"]
+    assert "all resolved entity IDs" in hit_alias_payload["next_step"]
 
     empty_search = service.call_tool(
         TOOL_SEARCH_NODES,

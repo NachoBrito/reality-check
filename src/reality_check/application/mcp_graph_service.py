@@ -192,10 +192,10 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                     "uniqueItems": True,
                     "maxItems": len(EdgeType),
                     "description": (
-                        "Optional edge filter. Always omit this field for cross-layer or "
-                        "multi-artifact queries so HAS_ATTRIBUTE, APPLIES_TO, WRITES, "
-                        "READS, IMPLEMENTS, MAPS_TO, and RENDERS edges stay included. "
-                        "Pass edge_types only if the user requests one specific edge type."
+                        "Optional edge filter. Do not set this field for entity mapping "
+                        "or cross-layer queries. Omit edge_types to return all connected "
+                        "edge types. Set edge_types only if the user names one exact "
+                        "edge type in ALL CAPS."
                     ),
                 },
                 "direction": {
@@ -656,7 +656,9 @@ class KnowledgeGraphMcpService:
             payload["next_step"] = (
                 "If the user asks only for the canonical entity, stop here. "
                 "If the user also asks for attributes, rules, endpoints, schemas, "
-                "or UI components, call kg_traverse_neighborhood with the resolved entity IDs."
+                "or UI components, call kg_traverse_neighborhood with every resolved "
+                "entity ID. Include all resolved entity IDs from all alias calls in "
+                "one start_node_ids list."
             )
         return payload, result.evidence
 
