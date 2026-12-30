@@ -385,7 +385,7 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert "exact uppercase source tag" in context_desc
     assert "verbatim" in context_desc
     assert "Omit context otherwise." in context_desc
-    assert "Never pass generic words such as business or glossary." in context_desc
+    assert "Never pass generic words such as business, glossary, or entity." in context_desc
 
     node_tool = tools[TOOL_GET_NODE]
     assert "user supplies" in node_tool.description
@@ -409,6 +409,7 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert "Keep direction set to both for cross-layer queries." in direction_desc
     verified_desc = traverse_props["verified_only"]["description"]
     assert "Set to true only if the user excludes inferred links." in verified_desc
+    assert "comparing verified and inferred links" in verified_desc
     deprecated_desc = traverse_props["include_deprecated"]["description"]
     assert "Set to false only if the user excludes deprecated endpoints." in deprecated_desc
 
@@ -452,6 +453,7 @@ def test_search_alias_and_traverse_results_emit_scoped_next_step_hints() -> None
     assert not hit_alias.is_error
     hit_alias_payload = json.loads(hit_alias.content_text)
     assert hit_alias_payload["edges_included"] is False
+    assert "standard concepts" in hit_alias_payload["next_step"]
     assert "kg_traverse_neighborhood" in hit_alias_payload["next_step"]
     assert "stop here" in hit_alias_payload["next_step"]
     assert "all resolved entity IDs" in hit_alias_payload["next_step"]

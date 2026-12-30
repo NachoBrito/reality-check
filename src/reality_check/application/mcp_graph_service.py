@@ -119,7 +119,7 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
         (
             "Resolve an informal business alias to canonical DomainEntity summaries only. "
             "Call kg_traverse_neighborhood after alias resolution to inspect attributes, "
-            "rules, endpoints, schemas, or UI components. "
+            "standard concepts, rules, endpoints, schemas, or UI components. "
             "Use kg_search_nodes for canonical entities or empty alias results."
         ),
         {
@@ -137,7 +137,7 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                         "Pass an exact uppercase source tag only if the user prompt "
                         "writes it verbatim. "
                         "Omit context otherwise. "
-                        "Never pass generic words such as business or glossary."
+                        "Never pass generic words such as business, glossary, or entity."
                     ),
                 },
             },
@@ -224,7 +224,7 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                     "default": False,
                     "description": (
                         "Set to true only if the user excludes inferred links. "
-                        "Keep false to inspect verified and inferred links."
+                        "Keep false when comparing verified and inferred links."
                     ),
                 },
                 "include_deprecated": {
@@ -232,7 +232,7 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                     "default": True,
                     "description": (
                         "Set to false only if the user excludes deprecated endpoints. "
-                        "Keep true to inspect active and deprecated endpoints."
+                        "Keep true otherwise."
                     ),
                 },
             },
@@ -668,18 +668,18 @@ class KnowledgeGraphMcpService:
         if result.matches:
             payload["edges_included"] = False
             payload["next_step"] = (
-                "If the user asks only for the canonical entity, stop here. "
-                "If the user also asks for attributes, rules, endpoints, schemas, "
-                "or UI components, call kg_traverse_neighborhood with every resolved "
-                "entity ID. Include all resolved entity IDs from all alias calls in "
-                "one start_node_ids list."
+                "This result omits attributes, standard concepts, rules, endpoints, "
+                "schemas, and UI components. "
+                "If the user asks for any of those, call kg_traverse_neighborhood "
+                "next with all resolved entity IDs in one start_node_ids list. "
+                "Only stop here if the user asks solely for the canonical entity."
             )
         elif normalized_context is not None:
             payload["next_step"] = (
                 "No alias matched that context filter. "
-                "Retry kg_resolve_alias with the exact uppercase tag from the prompt "
-                "or without context. "
-                "If that fails, call kg_search_nodes with the term."
+                "Retry kg_resolve_alias now without context, or use the exact "
+                "uppercase tag written in the prompt. "
+                "If that returns zero matches, call kg_search_nodes with the term."
             )
         else:
             payload["next_step"] = (

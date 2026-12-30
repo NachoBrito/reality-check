@@ -593,6 +593,7 @@ def test_activate_skill_payload_exposes_unlock_guidance_for_gated_skills_only() 
     gated_payload = json.loads(tool_msgs[0].content)
     assert gated_payload["required_resources"] == ["references/checklist.md"]
     assert gated_payload["unlocks_tools"] == ["kg_get_overview", "kg_search_nodes"]
+    assert "Do not answer yet." in gated_payload["next_step"]
     assert "read_skill_resource" in gated_payload["next_step"]
     assert "required_resources" in gated_payload["next_step"]
 
@@ -600,3 +601,46 @@ def test_activate_skill_payload_exposes_unlock_guidance_for_gated_skills_only() 
     assert "required_resources" not in ungated_payload
     assert "unlocks_tools" not in ungated_payload
     assert "next_step" not in ungated_payload
+
+
+def test_agent_strips_leaked_reasoning_and_retries_empty_final_reply() -> None:
+    kg_client = _make_kg_client()
+    llm = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                ("partial thought\n</think>",),
+                ChatModelTurnResult(
+                    text="partial thought\n</think>",
+                    tool_calls=(
+                        ChatToolCall(
+                            call_id="c1",
+                            tool_name="kg_search_nodes",
+                            arguments_json='{"query": "Cart"}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                ("<think>only reasoning</think>",),
+                ChatModelTurnResult(text="<think>only reasoning</think>"),
+            ),
+            (
+                ("orphan tail</think>\n\nCart is canonical.",),
+                ChatModelTurnResult(text="orphan tail</think>\n\nCart is canonical."),
+            ),
+        )
+    )
+    service = AgentChatService(llm_provider=llm, mcp_clients=(kg_client,))
+    outcome = service.run_turn(
+        prompt=UserChatPrompt(message="What is Cart?", turn_id="t-think"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    assert outcome.response_text == "Cart is canonical."
+    assert outcome.steps_used == 3
+    assistant_tool_msg = outcome.updated_history[1]
+    assert assistant_tool_msg.content == ""
+    assert all("no visible answer" not in msg.content for msg in outcome.updated_history)
+    assert any("no visible answer" in msg.content for msg in llm.calls[2][0])

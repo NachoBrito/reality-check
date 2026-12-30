@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 
@@ -37,6 +38,13 @@ SKILL_SERVER_ID = "agent_skills"
 TOOL_ACTIVATE_SKILL = "activate_skill"
 TOOL_READ_SKILL_RESOURCE = "read_skill_resource"
 _RESERVED_SKILL_TOOLS: frozenset[str] = frozenset({TOOL_ACTIVATE_SKILL, TOOL_READ_SKILL_RESOURCE})
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+_OPEN_THINK_TAG = "<think>"
+_CLOSE_THINK_TAG = "</think>"
+_EMPTY_RETRY_PROMPT = (
+    "Your previous reply had no visible answer or tool call. "
+    "Issue the next required tool call or provide the grounded final answer now."
+)
 
 _BASE_SYSTEM_PROMPT = (
     "You are the Reality Check assistant. "
@@ -67,7 +75,23 @@ class _TurnTracker:
         self.activated_skills: set[str] = set()
         self.read_resources: set[tuple[str, str]] = set()
         self.streamed_parts: list[str] = []
+        self.final_response: str | None = None
         self.turn_messages: list[ChatMessage] = []
+
+
+def _strip_reasoning_text(text: str) -> str:
+    """Remove leaked model thinking tags so chain-of-thought never pollutes answers or history."""
+    folded = text.casefold()
+    if _OPEN_THINK_TAG not in folded and _CLOSE_THINK_TAG not in folded:
+        return text
+    cleaned = _THINK_BLOCK_RE.sub("", text)
+    close_idx = cleaned.casefold().rfind(_CLOSE_THINK_TAG)
+    if close_idx != -1:
+        cleaned = cleaned[close_idx + len(_CLOSE_THINK_TAG) :]
+    open_idx = cleaned.casefold().find(_OPEN_THINK_TAG)
+    if open_idx != -1:
+        cleaned = cleaned[:open_idx]
+    return cleaned.lstrip()
 
 
 def _try_decode_json_dict(raw: str) -> dict[str, object] | None:
@@ -332,7 +356,8 @@ class AgentChatService:
                 payload["required_resources"] = required_refs
                 payload["unlocks_tools"] = gated_tools
                 payload["next_step"] = (
-                    "Call read_skill_resource for each path in required_resources "
+                    "Do not answer yet. "
+                    "Call read_skill_resource now for each path in required_resources "
                     "to unlock the skill tools."
                 )
             return payload
@@ -443,7 +468,11 @@ class AgentChatService:
         steps_used: int,
     ) -> AgentTurnOutcome:
         evidence = merge_graph_evidence(tuple(tracker.evidence_parts))
-        response_text = "".join(tracker.streamed_parts)
+        response_text = (
+            tracker.final_response
+            if tracker.final_response is not None
+            else _strip_reasoning_text("".join(tracker.streamed_parts))
+        )
         updated_history = trim_conversation_history(
             (*history, *tracker.turn_messages),
             self._bounds.max_history_messages,
@@ -488,6 +517,8 @@ class AgentChatService:
         system_msg = self._build_system_message()
         prior_skills, prior_resources = self._prior_skill_state(history)
 
+        retry_messages: list[ChatMessage] = []
+
         for step in range(1, self._bounds.max_steps + 1):
             if is_cancelled():
                 return self._finalize_turn(prompt, history, tracker, steps_used=step - 1)
@@ -495,16 +526,17 @@ class AgentChatService:
                 msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
                 raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
 
-            model_messages = (system_msg, *history, *tracker.turn_messages)
+            model_messages = (system_msg, *history, *tracker.turn_messages, *retry_messages)
             visible_tools = self._visible_tools(
                 prior_skills | tracker.activated_skills,
                 prior_resources | tracker.read_resources,
             )
+            step_parts: list[str] = []
 
-            def _emit(chunk: str) -> None:
+            def _emit(chunk: str, buf: list[str] = step_parts) -> None:
                 if not chunk or is_cancelled():
                     return
-                tracker.streamed_parts.append(chunk)
+                buf.append(chunk)
                 on_text_delta(chunk)
 
             step_result = self._llm.stream_completion(
@@ -513,21 +545,29 @@ class AgentChatService:
                 _emit,
                 is_cancelled,
             )
+            tracker.streamed_parts = step_parts
             if is_cancelled():
                 return self._finalize_turn(prompt, history, tracker, steps_used=step)
 
             if not step_result.tool_calls:
-                final_text = step_result.text or "".join(tracker.streamed_parts)
+                final_text = _strip_reasoning_text(step_result.text or "".join(step_parts))
+                if not final_text.strip() and not retry_messages and step < self._bounds.max_steps:
+                    retry_messages.append(
+                        ChatMessage(role=ChatRole.USER, content=_EMPTY_RETRY_PROMPT)
+                    )
+                    continue
+                tracker.final_response = final_text
                 if final_text.strip():
                     tracker.turn_messages.append(
                         ChatMessage(role=ChatRole.ASSISTANT, content=final_text)
                     )
                 return self._finalize_turn(prompt, history, tracker, steps_used=step)
 
+            retry_messages.clear()
             tracker.turn_messages.append(
                 ChatMessage(
                     role=ChatRole.ASSISTANT,
-                    content=step_result.text,
+                    content=_strip_reasoning_text(step_result.text),
                     tool_calls=step_result.tool_calls,
                 )
             )
