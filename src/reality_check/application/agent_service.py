@@ -9,6 +9,7 @@ from collections.abc import Callable
 from reality_check.application.ports import (
     AgentChatError,
     AgentChatLlmProvider,
+    ChatModelTurnResult,
     McpServerClient,
     SkillRepository,
 )
@@ -45,6 +46,11 @@ _EMPTY_RETRY_PROMPT = (
     "Your previous reply had no visible answer or tool call. "
     "Issue the next required tool call or provide the grounded final answer now."
 )
+_MAX_TRUNCATED_CONTINUATIONS = 2
+_TRUNCATED_CONTINUE_PROMPT = (
+    "Your previous reply reached the output length limit and stopped early. "
+    "Continue from the exact stopping point. Do not repeat earlier text."
+)
 
 _BASE_SYSTEM_PROMPT = (
     "You are the Reality Check assistant. "
@@ -76,6 +82,8 @@ class _TurnTracker:
         self.read_resources: set[tuple[str, str]] = set()
         self.streamed_parts: list[str] = []
         self.final_response: str | None = None
+        self.partial_response: str = ""
+        self.continuation_count: int = 0
         self.turn_messages: list[ChatMessage] = []
 
 
@@ -92,6 +100,20 @@ def _strip_reasoning_text(text: str) -> str:
     if open_idx != -1:
         cleaned = cleaned[:open_idx]
     return cleaned.lstrip()
+
+
+def _join_continued_response(prefix: str, suffix: str) -> str:
+    if not prefix:
+        return suffix
+    if not suffix:
+        return prefix
+    if prefix[-1].isspace() or suffix[0].isspace():
+        return f"{prefix}{suffix}"
+    if suffix.startswith(("-", "*", "#", "|")):
+        return f"{prefix}\n{suffix}"
+    if suffix[0] in ".,;:)]}":
+        return f"{prefix}{suffix}"
+    return f"{prefix} {suffix}"
 
 
 def _try_decode_json_dict(raw: str) -> dict[str, object] | None:
@@ -501,6 +523,46 @@ class AgentChatService:
             updated_history=updated_history,
         )
 
+    def _handle_text_step(
+        self,
+        step_result: ChatModelTurnResult,
+        step: int,
+        tracker: _TurnTracker,
+        retry_messages: list[ChatMessage],
+    ) -> bool:
+        """Finalize or schedule a continuation when a non-tool reply ends early."""
+        step_text = _strip_reasoning_text(step_result.text or "".join(tracker.streamed_parts))
+        if not step_text.strip():
+            if tracker.partial_response:
+                tracker.final_response = tracker.partial_response
+                tracker.turn_messages.append(
+                    ChatMessage(role=ChatRole.ASSISTANT, content=tracker.partial_response)
+                )
+                return True
+            if not retry_messages and step < self._bounds.max_steps:
+                retry_messages.append(ChatMessage(role=ChatRole.USER, content=_EMPTY_RETRY_PROMPT))
+                return False
+            tracker.final_response = ""
+            return True
+
+        combined = _join_continued_response(tracker.partial_response, step_text)
+        if (
+            step_result.finish_reason == "length"
+            and tracker.continuation_count < _MAX_TRUNCATED_CONTINUATIONS
+            and step < self._bounds.max_steps
+        ):
+            tracker.partial_response = combined
+            tracker.continuation_count += 1
+            retry_messages[:] = [
+                ChatMessage(role=ChatRole.ASSISTANT, content=combined),
+                ChatMessage(role=ChatRole.USER, content=_TRUNCATED_CONTINUE_PROMPT),
+            ]
+            return False
+
+        tracker.final_response = combined
+        tracker.turn_messages.append(ChatMessage(role=ChatRole.ASSISTANT, content=combined))
+        return True
+
     def run_turn(
         self,
         prompt: UserChatPrompt,
@@ -550,20 +612,13 @@ class AgentChatService:
                 return self._finalize_turn(prompt, history, tracker, steps_used=step)
 
             if not step_result.tool_calls:
-                final_text = _strip_reasoning_text(step_result.text or "".join(step_parts))
-                if not final_text.strip() and not retry_messages and step < self._bounds.max_steps:
-                    retry_messages.append(
-                        ChatMessage(role=ChatRole.USER, content=_EMPTY_RETRY_PROMPT)
-                    )
-                    continue
-                tracker.final_response = final_text
-                if final_text.strip():
-                    tracker.turn_messages.append(
-                        ChatMessage(role=ChatRole.ASSISTANT, content=final_text)
-                    )
-                return self._finalize_turn(prompt, history, tracker, steps_used=step)
+                if self._handle_text_step(step_result, step, tracker, retry_messages):
+                    return self._finalize_turn(prompt, history, tracker, steps_used=step)
+                continue
 
             retry_messages.clear()
+            tracker.partial_response = ""
+            tracker.continuation_count = 0
             tracker.turn_messages.append(
                 ChatMessage(
                     role=ChatRole.ASSISTANT,

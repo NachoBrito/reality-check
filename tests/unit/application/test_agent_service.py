@@ -644,3 +644,61 @@ def test_agent_strips_leaked_reasoning_and_retries_empty_final_reply() -> None:
     assert assistant_tool_msg.content == ""
     assert all("no visible answer" not in msg.content for msg in outcome.updated_history)
     assert any("no visible answer" in msg.content for msg in llm.calls[2][0])
+
+
+def test_agent_continues_length_truncated_final_reply() -> None:
+    kg_client = _make_kg_client()
+    llm = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                ("- `attr:Product:price_cents`",),
+                ChatModelTurnResult(
+                    text="- `attr:Product:price_cents`",
+                    finish_reason="length",
+                ),
+            ),
+            (
+                ("- `attr:Product:sku`\n- `ProductCard`",),
+                ChatModelTurnResult(
+                    text="- `attr:Product:sku`\n- `ProductCard`",
+                    finish_reason="stop",
+                ),
+            ),
+        )
+    )
+    service = AgentChatService(llm_provider=llm, mcp_clients=(kg_client,))
+    outcome = service.run_turn(
+        prompt=UserChatPrompt(message="List Product attributes", turn_id="t-trunc"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    assert outcome.steps_used == 2
+    assert outcome.response_text == (
+        "- `attr:Product:price_cents`\n- `attr:Product:sku`\n- `ProductCard`"
+    )
+    assert len(outcome.updated_history) == 2
+    assert outcome.updated_history[1].content == outcome.response_text
+    assert any("output length limit" in msg.content for msg in llm.calls[1][0])
+
+    # Empty continuation preserves partial text already received.
+    llm_empty_cont = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                ("Partial answer.",),
+                ChatModelTurnResult(text="Partial answer.", finish_reason="length"),
+            ),
+            (
+                ("<think>done</think>",),
+                ChatModelTurnResult(text="<think>done</think>", finish_reason="stop"),
+            ),
+        )
+    )
+    service_empty = AgentChatService(llm_provider=llm_empty_cont, mcp_clients=(kg_client,))
+    outcome_empty = service_empty.run_turn(
+        prompt=UserChatPrompt(message="Continue", turn_id="t-trunc-empty"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    assert outcome_empty.response_text == "Partial answer."
