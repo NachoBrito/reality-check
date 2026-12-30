@@ -123,8 +123,10 @@ def test_format_skills_catalog_prompt_includes_only_names_and_descriptions() -> 
     )
     assert catalog.index("alpha-skill") < catalog.index("zeta-skill")
     assert "Alpha desc" in catalog
-    assert "activate_skill" in catalog
-    assert "read_skill_resource" in catalog
+    assert "Call `activate_skill` first on every task that matches a listed skill." in catalog
+    assert (
+        "Never call `read_skill_resource` for paths outside `references/` or `assets/`." in catalog
+    )
 
     with pytest.raises(ValueError, match="skill_name"):
         SkillResourceContent(skill_name=" ", relative_path="references/a.md", content="ok")

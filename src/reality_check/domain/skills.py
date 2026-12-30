@@ -132,13 +132,14 @@ class SkillDiscoveryWarning:
 
 
 def format_skills_catalog_prompt(skills: tuple[AgentSkillMetadata, ...]) -> str:
-    """Format lightweight discovery catalog (name + description only) for system prompt."""
+    """Format the skill discovery catalog with names and descriptions for the system prompt."""
     if not skills:
         return ""
     ordered = sorted(skills, key=lambda item: item.name)
     lines = [
-        "Available Agent Skills (call `activate_skill` before following a skill's workflow; "
-        "use `read_skill_resource` only for bundled references/ or assets/ files):"
+        "Available Agent Skills:",
+        "Call `activate_skill` first on every task that matches a listed skill.",
+        "Never call `read_skill_resource` for paths outside `references/` or `assets/`.",
     ]
     lines.extend(f"- {skill.name}: {skill.description.strip()}" for skill in ordered)
     return "\n".join(lines)

@@ -399,3 +399,27 @@ def test_agent_skill_schemas_error_paths_tool_exceptions_and_timeout(
             is_cancelled=lambda: False,
         )
     assert exc_timeout.value.code is ChatErrorCode.TURN_TIMEOUT
+
+
+def test_base_system_prompt_enforces_activation_refusal_and_grounding_rules() -> None:
+    llm = FakeAgentChatLlmProvider(
+        turns=((("Clarify please.",), ChatModelTurnResult(text="Clarify please.")),)
+    )
+    service = AgentChatService(llm_provider=llm, mcp_clients=(_make_kg_client(),))
+    service.run_turn(
+        prompt=UserChatPrompt(message="Map it", turn_id="t-prompt"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    system_prompt = llm.calls[0][0][0].content
+    words = system_prompt.split()
+    assert 80 <= len(words) <= 120
+    assert "activate_skill for domain-explorer" in system_prompt
+    assert "targets scripts/" in system_prompt
+    assert "ask one clarifying question with zero tool calls." in system_prompt
+    assert "Flag deprecated endpoints clearly." in system_prompt
+    assert "verified=false" in system_prompt
+    assert "confidence decimals" in system_prompt
+    assert "never fabricate endpoints, schemas, rules, or UI components." in system_prompt
+    assert "omit them from your answer." in system_prompt
