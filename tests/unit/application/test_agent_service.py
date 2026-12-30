@@ -368,6 +368,8 @@ def test_agent_skill_schemas_error_paths_tool_exceptions_and_timeout(
     assert read_schema["properties"]["skill_name"]["maxLength"] == 64
     assert read_schema["properties"]["relative_path"]["maxLength"] == 256
     assert "references/" in tool_map["read_skill_resource"].description
+    assert "unlock the skill's knowledge graph tools" in tool_map["read_skill_resource"].description
+    assert "before your final answer" not in tool_map["read_skill_resource"].description
 
     outcome = service.run_turn(
         prompt=UserChatPrompt(message="trigger errors", turn_id="t-err"),
@@ -523,3 +525,78 @@ def test_agent_gates_skill_allowed_tools_until_activated_and_persists_across_tur
     assert "read_skill_resource" not in turn2_tools
     assert "kg_search_nodes" in turn2_tools
     assert "kg_get_overview" in turn2_tools
+
+
+def test_activate_skill_payload_exposes_unlock_guidance_for_gated_skills_only() -> None:
+    import json  # noqa: PLC0415
+
+    gated_doc = AgentSkillDocument(
+        metadata=AgentSkillMetadata(
+            name="domain-explorer",
+            description="Inspect domain concepts.",
+            allowed_tools=("kg_search_nodes", "kg_get_overview"),
+        ),
+        instructions="Follow steps.",
+        available_resources=("references/checklist.md",),
+    )
+    ungated_doc = AgentSkillDocument(
+        metadata=AgentSkillMetadata(
+            name="plain-helper",
+            description="General helper.",
+        ),
+        instructions="Help directly.",
+        available_resources=("references/notes.md",),
+    )
+    skill_repo = FakeSkillRepository(
+        documents=(gated_doc, ungated_doc),
+        resources={
+            ("domain-explorer", "references/checklist.md"): "Checklist.",
+            ("plain-helper", "references/notes.md"): "Notes.",
+        },
+    )
+    llm = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            call_id="c1",
+                            tool_name="activate_skill",
+                            arguments_json='{"name": "domain-explorer"}',
+                        ),
+                        ChatToolCall(
+                            call_id="c2",
+                            tool_name="activate_skill",
+                            arguments_json='{"name": "plain-helper"}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (("Done.",), ChatModelTurnResult(text="Done.")),
+        )
+    )
+    service = AgentChatService(
+        llm_provider=llm,
+        mcp_clients=(_make_kg_client(),),
+        skill_repository=skill_repo,
+    )
+    service.run_turn(
+        prompt=UserChatPrompt(message="Activate skills", turn_id="t-unlock"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    tool_msgs = [m for m in llm.calls[1][0] if m.role.value == "tool"]
+    gated_payload = json.loads(tool_msgs[0].content)
+    assert gated_payload["required_resources"] == ["references/checklist.md"]
+    assert gated_payload["unlocks_tools"] == ["kg_get_overview", "kg_search_nodes"]
+    assert "read_skill_resource" in gated_payload["next_step"]
+    assert "required_resources" in gated_payload["next_step"]
+
+    ungated_payload = json.loads(tool_msgs[1].content)
+    assert "required_resources" not in ungated_payload
+    assert "unlocks_tools" not in ungated_payload
+    assert "next_step" not in ungated_payload

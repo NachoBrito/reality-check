@@ -362,7 +362,12 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
         schema = json.loads(tool.input_schema_json)
         assert schema["additionalProperties"] is False
 
-    search_schema = json.loads(tools[TOOL_SEARCH_NODES].input_schema_json)
+    search_tool = tools[TOOL_SEARCH_NODES]
+    assert "returns node summaries without edges" in search_tool.description
+    assert "kg_traverse_neighborhood" in search_tool.description
+    assert "unmapped" in search_tool.description
+
+    search_schema = json.loads(search_tool.input_schema_json)
     node_types_prop = search_schema["properties"]["node_types"]
     assert node_types_prop["items"]["enum"] == [nt.value for nt in NodeType]
     assert node_types_prop["uniqueItems"] is True
@@ -370,11 +375,18 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert "Omit this field to search all node types." in node_types_prop["description"]
 
     alias_tool = tools[TOOL_RESOLVE_ALIAS]
+    assert "canonical DomainEntity summaries only" in alias_tool.description
+    assert "kg_traverse_neighborhood" in alias_tool.description
     assert "kg_search_nodes" in alias_tool.description
     alias_schema = json.loads(alias_tool.input_schema_json)
     context_desc = alias_schema["properties"]["context"]["description"]
-    assert "PRD" in context_desc
-    assert "Omit this field unless the user explicitly names a context." in context_desc
+    assert "PRD" not in context_desc
+    assert "Omit this field unless the user explicitly names a glossary context." in context_desc
+
+    node_tool = tools[TOOL_GET_NODE]
+    assert "user supplies" in node_tool.description
+    assert "kg_traverse_neighborhood" in node_tool.description
+    assert "cross-layer mapping" in node_tool.description
 
     traverse_schema = json.loads(tools[TOOL_TRAVERSE_NEIGHBORHOOD].input_schema_json)
     traverse_props = traverse_schema["properties"]
@@ -382,6 +394,11 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert traverse_props["edge_types"]["uniqueItems"] is True
     assert traverse_props["edge_types"]["maxItems"] == len(EdgeType)
     assert "entity:Product" in traverse_props["start_node_ids"]["description"]
+    direction_desc = traverse_props["direction"]["description"]
+    for edge_label in ("WRITES", "READS", "IMPLEMENTS", "RENDERS", "APPLIES_TO"):
+        assert edge_label in direction_desc
+    assert "point into DomainEntity nodes" in direction_desc
+    assert "Keep direction set to both for cross-layer queries." in direction_desc
     verified_desc = traverse_props["verified_only"]["description"]
     assert "Set to true only if the user excludes inferred links." in verified_desc
     deprecated_desc = traverse_props["include_deprecated"]["description"]

@@ -119,8 +119,8 @@ def _build_skill_tool_definitions() -> tuple[McpToolDefinition, ...]:
             qualified_name=TOOL_READ_SKILL_RESOURCE,
             description=(
                 "Read a bundled text file under a skill's references/ or assets/ directory. "
-                "Call with skill_name 'domain-explorer' and relative_path "
-                "'references/checklist.md' when required before your final answer."
+                "Read required references/ files first to unlock the skill's "
+                "knowledge graph tools."
             ),
             input_schema_json=read_schema,
         ),
@@ -318,13 +318,24 @@ class AgentChatService:
             if doc is None:
                 msg = f"Unknown skill '{raw_name.strip()}'."
                 raise ValueError(msg)
-            tracker.activated_skills.add(doc.metadata.name)
-            return {
-                "name": doc.metadata.name,
+            activated_name = doc.metadata.name
+            tracker.activated_skills.add(activated_name)
+            payload: dict[str, object] = {
+                "name": activated_name,
                 "description": doc.metadata.description,
                 "instructions": doc.instructions,
                 "available_resources": list(doc.available_resources),
             }
+            required_refs = sorted(self._skill_required_refs.get(activated_name, frozenset()))
+            if required_refs:
+                gated_tools = sorted(self._skill_allowed_tools.get(activated_name, frozenset()))
+                payload["required_resources"] = required_refs
+                payload["unlocks_tools"] = gated_tools
+                payload["next_step"] = (
+                    "Call read_skill_resource for each path in required_resources "
+                    "to unlock the skill tools."
+                )
+            return payload
         skill_name = decoded.get("skill_name")
         rel_path = decoded.get("relative_path")
         if not isinstance(skill_name, str) or not isinstance(rel_path, str):

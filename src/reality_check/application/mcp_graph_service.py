@@ -67,9 +67,10 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
     (
         TOOL_SEARCH_NODES,
         (
-            "Search knowledge graph nodes across domain and technical planes by "
-            "deterministic lexical, alias, and vector similarity. "
-            "Use kg_traverse_neighborhood after search to inspect connected edges."
+            "Search knowledge graph nodes by lexical, alias, and vector similarity. "
+            "This tool returns node summaries without edges. "
+            "Call kg_traverse_neighborhood after search to check links, even when a "
+            "description says unmapped."
         ),
         {
             "type": "object",
@@ -115,7 +116,9 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
     (
         TOOL_RESOLVE_ALIAS,
         (
-            "Resolve an informal business alias to canonical DomainEntity nodes. "
+            "Resolve an informal business alias to canonical DomainEntity summaries only. "
+            "Call kg_traverse_neighborhood after alias resolution to inspect attributes, "
+            "rules, endpoints, schemas, or UI components. "
             "Use kg_search_nodes for canonical entities or empty alias results."
         ),
         {
@@ -130,8 +133,8 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                 "context": {
                     "type": "string",
                     "description": (
-                        "Optional exact glossary context tag, for example PRD. "
-                        "Omit this field unless the user explicitly names a context."
+                        "Optional glossary context tag. "
+                        "Omit this field unless the user explicitly names a glossary context."
                     ),
                 },
             },
@@ -142,8 +145,9 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
     (
         TOOL_GET_NODE,
         (
-            "Return full properties for one node by exact ID, including immediate 1-hop "
-            "incident edges and neighbor summaries."
+            "Inspect one node by an exact node ID that the user supplies. "
+            "This tool returns node properties and direct incident edges. "
+            "Use kg_traverse_neighborhood instead of kg_get_node for cross-layer mapping."
         ),
         {
             "type": "object",
@@ -197,7 +201,10 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                     "enum": ["outgoing", "incoming", "both"],
                     "default": "both",
                     "description": (
-                        "Traversal direction from seed nodes: outgoing, incoming, or both."
+                        "Traversal direction: outgoing, incoming, or both. "
+                        "WRITES, READS, IMPLEMENTS, RENDERS, and APPLIES_TO edges point "
+                        "into DomainEntity nodes. "
+                        "Keep direction set to both for cross-layer queries."
                     ),
                 },
                 "max_hops": {
