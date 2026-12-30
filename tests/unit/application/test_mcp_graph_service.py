@@ -365,6 +365,7 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     search_tool = tools[TOOL_SEARCH_NODES]
     assert "returns node summaries without edges" in search_tool.description
     assert "kg_traverse_neighborhood" in search_tool.description
+    assert "one start_node_ids list" in search_tool.description
     assert "unmapped" in search_tool.description
 
     search_schema = json.loads(search_tool.input_schema_json)
@@ -380,7 +381,8 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert "kg_search_nodes" in alias_tool.description
     alias_schema = json.loads(alias_tool.input_schema_json)
     context_desc = alias_schema["properties"]["context"]["description"]
-    assert "PRD" in context_desc
+    assert "PRD" not in context_desc
+    assert "exact tag" in context_desc
     assert "Omit context if the user names no tag." in context_desc
     assert "Never pass generic words such as business." in context_desc
 
@@ -436,6 +438,8 @@ def test_search_and_alias_results_include_traversal_next_step_only_when_non_empt
     assert hit_search_payload["edges_included"] is False
     assert "kg_traverse_neighborhood" in hit_search_payload["next_step"]
     assert "stale" in hit_search_payload["next_step"]
+    assert "search them first" in hit_search_payload["next_step"]
+    assert "one start_node_ids list" in hit_search_payload["next_step"]
 
     hit_alias = service.call_tool(
         TOOL_RESOLVE_ALIAS,

@@ -69,7 +69,8 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
         (
             "Search knowledge graph nodes by lexical, alias, and vector similarity. "
             "This tool returns node summaries without edges. "
-            "Call kg_traverse_neighborhood after search to check links, even when a "
+            "Search every named target first, then call kg_traverse_neighborhood once "
+            "with all matching node IDs in one start_node_ids list, even when a "
             "description says unmapped."
         ),
         {
@@ -133,8 +134,8 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                 "context": {
                     "type": "string",
                     "description": (
-                        "Optional glossary tag, such as PRD, only if the user writes that "
-                        "exact tag. Omit context if the user names no tag. "
+                        "Optional glossary tag only if the user writes that exact tag. "
+                        "Omit context if the user names no tag. "
                         "Never pass generic words such as business."
                     ),
                 },
@@ -182,8 +183,9 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                     "minItems": 1,
                     "maxItems": MAX_MCP_TRAVERSAL_SEEDS,
                     "description": (
-                        "One or more exact seed node IDs, for example entity:Product. "
-                        "Look up exact IDs with kg_search_nodes or kg_resolve_alias first."
+                        "All exact seed node IDs for the prompt targets, for example "
+                        "entity:Product. Search or resolve every target first, then pass "
+                        "all seed IDs in one start_node_ids list."
                     ),
                 },
                 "edge_types": {
@@ -622,8 +624,9 @@ class KnowledgeGraphMcpService:
             payload["edges_included"] = False
             payload["next_step"] = (
                 "Search results omit graph edges and node descriptions can be stale. "
-                "Call kg_traverse_neighborhood with the matching node IDs to check "
-                "verified and inferred edges."
+                "If the prompt names other entities or artifacts, search them first. "
+                "Then call kg_traverse_neighborhood once with all matching node IDs "
+                "in one start_node_ids list to check verified and inferred edges."
             )
         return payload, result.evidence
 
