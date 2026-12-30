@@ -369,6 +369,8 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert "unmapped" in search_tool.description
 
     search_schema = json.loads(search_tool.input_schema_json)
+    query_desc = search_schema["properties"]["query"]["description"]
+    assert "without prefixes such as entity:" in query_desc
     node_types_prop = search_schema["properties"]["node_types"]
     assert node_types_prop["items"]["enum"] == [nt.value for nt in NodeType]
     assert node_types_prop["uniqueItems"] is True
@@ -547,7 +549,10 @@ def test_traverse_emits_inferred_missing_seeds_and_deprecated_guidance() -> None
     assert "never proves an unsearched target" in traverse_payload["next_step"]
     assert "call kg_search_nodes for it first" in traverse_payload["next_step"]
     assert "inferred_edges" in traverse_payload["next_step"]
+    assert "endpoint:cart-svc:legacyClearCart" in traverse_payload["next_step"]
+    assert "Do not omit inferred links" in traverse_payload["next_step"]
     assert "Do not repeat this call." in traverse_payload["next_step"]
+    assert "example or hypothetical URL paths" in traverse_payload["next_step"]
     assert "Otherwise, answer from these results." in traverse_payload["next_step"]
 
     missing_seed_res = service.call_tool(

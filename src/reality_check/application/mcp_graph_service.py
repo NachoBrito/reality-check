@@ -81,7 +81,8 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                     "minLength": 1,
                     "maxLength": 500,
                     "description": (
-                        "Search text for node names, identifiers, aliases, or descriptions."
+                        "Plain name or keyword from the prompt without prefixes "
+                        "such as entity:, for example Order or Product."
                     ),
                 },
                 "node_types": {
@@ -394,9 +395,12 @@ def _build_traverse_next_step(
             "kg_traverse_neighborhood with include_deprecated set to true."
         )
     if inferred_edges:
+        inferred_sources = [str(edge["source"]) for edge in inferred_edges]
         parts.append(
+            f"Inferred links returned: {inferred_sources}. "
             "Report every entry in inferred_edges separately as inferred "
-            "with its exact confidence decimal."
+            "with its exact confidence decimal. "
+            "Do not omit inferred links from your answer."
         )
     if returned_attributes:
         parts.append(
@@ -414,7 +418,8 @@ def _build_traverse_next_step(
             "Do not repeat this call. "
             "Any artifact type absent from returned_node_types does not exist "
             "for these seeds. "
-            "Never invent paths, endpoints, schemas, rules, or UI components."
+            "Never write example or hypothetical URL paths, endpoints, "
+            "schemas, rules, or UI components for absent artifact types."
         )
     parts.append("Otherwise, answer from these results.")
     return " ".join(parts)
