@@ -10,10 +10,22 @@ allowed-tools: kg_get_overview kg_search_nodes kg_resolve_alias kg_get_node kg_t
 
 # Domain Explorer
 
-Follow these steps to explain how a domain concept maps to the underlying system:
+Follow these rules to inspect the knowledge graph accurately and within tool budgets:
 
-1. Call `kg_get_overview` if you have not yet inspected the loaded knowledge graph.
-2. Call `kg_resolve_alias` when the user mentions informal business terminology.
-3. Call `kg_search_nodes` to find matching domain entities, business rules, endpoints, schemas, and UI components.
-4. Call `kg_traverse_neighborhood` from the matched seed node IDs to inspect cross-layer relationships.
-5. Call `read_skill_resource` on `references/checklist.md` before finalizing your answer.
+1. If the user asks for a graph overview or counts, call `kg_get_overview`.
+   Skip `kg_get_overview` for targeted entity, alias, or node questions.
+2. If the user gives an exact node ID, call `kg_get_node` directly.
+3. If the user mentions an informal business alias, call `kg_resolve_alias`.
+   Pass `context` only if the user explicitly names a glossary context such as `PRD`.
+   If the turn asks only to resolve an alias, do not call `kg_traverse_neighborhood` or `kg_get_node`.
+   If `kg_resolve_alias` returns zero matches, call `kg_search_nodes`.
+4. To find canonical entities, endpoints, schemas, rules, or UI components, call `kg_search_nodes`.
+   Omit `node_types` unless you pass exact `NodeType` enum values.
+5. Call `kg_traverse_neighborhood` with exact seed node IDs from `kg_search_nodes` or `kg_resolve_alias`, such as `entity:Order`.
+   Batch multiple seed IDs in one `start_node_ids` list.
+   Set `verified_only` to `true` only if the user excludes inferred links.
+   Set `include_deprecated` to `false` only if the user excludes deprecated endpoints.
+6. If a knowledge graph tool returns a service outage error, stop immediately without retries.
+   Tell the user that the knowledge graph service is unavailable and skip `references/checklist.md`.
+7. Before you finalize any non-outage answer, call `read_skill_resource` on `references/checklist.md` once per conversation.
+   Never repeat an identical tool call.

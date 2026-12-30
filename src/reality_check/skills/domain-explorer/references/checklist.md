@@ -1,6 +1,11 @@
 # Domain Explorer Verification Checklist
 
-- Identify the canonical `DomainEntity` name when the user uses an alias.
-- Flag every endpoint with `status: "deprecated"` explicitly.
-- Distinguish verified cross-layer links (`verified: true`) from inferred links (`verified: false` with `confidence`).
-- State clearly when a requested entity, attribute, rule, or endpoint is absent from the knowledge graph.
+Verify every item below before you send your final answer:
+
+- State the canonical `DomainEntity` name when the user supplies an informal alias.
+- Flag every endpoint with `status: "deprecated"` explicitly unless the user excludes deprecated endpoints.
+- Separate verified cross-layer links (`verified: true`) from inferred links (`verified: false`).
+- Report exact confidence decimals from tool output, such as `0.98` or `0.5`.
+- When a filter excludes inferred or deprecated artifacts, omit those excluded artifacts from your answer.
+- State clearly when an entity, attribute, rule, endpoint, or UI component is absent from the knowledge graph.
+- Quote exact absent identifiers verbatim, such as `tracking_number`, and never invent missing artifacts.

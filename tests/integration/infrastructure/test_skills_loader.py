@@ -91,3 +91,22 @@ def test_filesystem_skill_repository_fails_fast_on_missing_or_file_path(tmp_path
     not_dir.write_text("hi", encoding="utf-8")
     with pytest.raises(ValueError, match="not a directory"):
         FilesystemSkillRepository(str(not_dir))
+
+
+def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    skills_dir = repo_root / "src" / "reality_check" / "skills"
+    repo = FilesystemSkillRepository(str(skills_dir))
+    assert repo.warnings == ()
+
+    doc = repo.load_skill("domain-explorer")
+    assert doc is not None
+    assert "references/checklist.md" in doc.available_resources
+    assert "Skip `kg_get_overview`" in doc.instructions
+    assert "service outage" in doc.instructions
+    assert "Batch multiple seed IDs" in doc.instructions
+
+    checklist = repo.read_resource("domain-explorer", "references/checklist.md")
+    assert "exact confidence decimals" in checklist.content
+    assert "omit those excluded artifacts" in checklist.content
+    assert "tracking_number" in checklist.content
