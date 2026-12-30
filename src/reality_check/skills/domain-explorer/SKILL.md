@@ -20,16 +20,17 @@ Follow these rules in order to inspect the knowledge graph accurately and within
    For cross-layer entity mapping or follow-up mapping questions, call `kg_traverse_neighborhood` instead of `kg_get_node`.
 4. If the user mentions an informal business alias, call `kg_resolve_alias`.
    For named API endpoints, schemas, or UI components, call `kg_search_nodes` instead of `kg_resolve_alias`.
-   Pass `context` only if the user writes an exact glossary tag in the prompt.
-   Omit `context` otherwise and never pass generic words such as `business`.
+   Pass `context` only if the prompt writes an exact uppercase source tag verbatim.
+   Omit `context` otherwise. Never pass generic words such as `business` or `glossary`.
+   If `kg_resolve_alias` returns zero matches, retry without `context` or call `kg_search_nodes`.
    If the turn asks only to resolve an alias, do not call `kg_traverse_neighborhood` or `kg_get_node`.
-   If the user also asks for attributes, rules, endpoints, schemas, or UI components, call `kg_traverse_neighborhood` with every resolved entity ID.
+   If the user asks for attributes, rules, endpoints, schemas, or UI components, call `kg_traverse_neighborhood`.
    Include every resolved entity ID from all alias calls in one `start_node_ids` list.
-   If `kg_resolve_alias` returns zero matches, call `kg_search_nodes`.
-5. For every named entity or artifact in the prompt, call `kg_search_nodes` first to get its exact node ID.
-   If the prompt names multiple entities or artifacts, search every one before you call `kg_traverse_neighborhood`.
+5. Call `kg_search_nodes` for every named entity or artifact in the prompt to get each exact node ID.
+   If the prompt names two or more entities or artifacts, call `kg_search_nodes` for every named item before `kg_traverse_neighborhood`.
+   Never report an unsearched item as absent.
    Omit `node_types` unless the user asks for one specific node type.
-   If the user asks about linked domain entities, attributes, endpoints, rules, schemas, or UI components, call `kg_traverse_neighborhood` next.
+   After you search every named item, call `kg_traverse_neighborhood` to inspect linked entities, attributes, rules, endpoints, schemas, or UI components.
    Call `kg_traverse_neighborhood` for artifact-to-entity queries even when a node description says unmapped.
 6. Call `kg_traverse_neighborhood` with exact seed node IDs from `kg_search_nodes` or `kg_resolve_alias`, such as `entity:Order`.
    Batch multiple seed IDs in one `start_node_ids` list.

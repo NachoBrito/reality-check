@@ -105,12 +105,16 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     assert "unlock the knowledge graph tools" in doc.instructions
     assert "Skip `kg_get_overview`" in doc.instructions
     assert "instead of `kg_get_node`" in doc.instructions
-    assert "exact glossary tag" in doc.instructions
+    assert "exact uppercase source tag verbatim" in doc.instructions
     assert "PRD" not in doc.instructions
     assert "call `kg_search_nodes` instead of `kg_resolve_alias`" in doc.instructions
-    assert "never pass generic words such as `business`" in doc.instructions
+    assert "Never pass generic words such as `business` or `glossary`." in doc.instructions
+    assert "retry without `context` or call `kg_search_nodes`" in doc.instructions
     assert "Include every resolved entity ID from all alias calls" in doc.instructions
-    assert "search every one before you call `kg_traverse_neighborhood`" in doc.instructions
+    assert "call `kg_search_nodes` for every named item before `kg_traverse_neighborhood`" in (
+        doc.instructions
+    )
+    assert "Never report an unsearched item as absent." in doc.instructions
     assert "description says unmapped" in doc.instructions
     assert 'Keep `direction` set to `"both"`' in doc.instructions
     assert "Do not set `edge_types` for entity mapping or cross-layer queries." in doc.instructions
@@ -123,14 +127,22 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
 
     checklist = repo.read_resource("domain-explorer", "references/checklist.md")
     assert "If a tool reports a service outage, report unavailability only." in checklist.content
-    assert "During a service outage, write zero entities" in checklist.content
-    assert "Include every returned endpoint" in checklist.content
-    assert "When tool outputs include confidence scores" in checklist.content
-    assert "exact confidence decimals" in checklist.content
+    assert "Write zero entities, endpoints, rules, statuses, or confidence numbers." in (
+        checklist.content
+    )
+    assert "even when zero technical artifacts exist" in checklist.content
+    assert "both verified (`verified: true`) and inferred (`verified: false`)" in checklist.content
+    assert "exact `confidence` decimal from tool outputs for every alias match" in checklist.content
+    assert "every inferred cross-layer edge (`verified: false`)" in checklist.content
     assert "0.98" not in checklist.content
+    assert "list any returned active endpoints for that entity as contrast" in checklist.content
     assert "omit those excluded artifacts" in checklist.content
-    assert "Search every named entity or artifact before you report that it is absent" in (
+    assert "strictly a tool edge with `verified: false`" in checklist.content
+    assert "Never guess endpoints, schemas, rules, or UI components from domain logic." in (
+        checklist.content
+    )
+    assert "Search every named entity or artifact before you report it as absent" in (
         checklist.content
     )
     assert "tracking_number" in checklist.content
-    assert "hypothetical example paths" in checklist.content
+    assert "hypothetical paths or names" in checklist.content
