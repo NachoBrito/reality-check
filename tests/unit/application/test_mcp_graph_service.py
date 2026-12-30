@@ -352,3 +352,33 @@ def test_call_tool_json_payloads_and_parameter_validation_for_all_tools() -> Non
     for tool_name, raw_args in bad_calls:
         res = service.call_tool(tool_name, raw_args, call_id="err")
         assert res.is_error, f"Expected error for {tool_name}({raw_args})"
+
+
+def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
+    service = KnowledgeGraphMcpService(repository=_build_populated_repo())
+    tools = {tool.raw_name: tool for tool in service.list_tools()}
+
+    for tool in tools.values():
+        schema = json.loads(tool.input_schema_json)
+        assert schema["additionalProperties"] is False
+
+    search_schema = json.loads(tools[TOOL_SEARCH_NODES].input_schema_json)
+    node_types_prop = search_schema["properties"]["node_types"]
+    assert node_types_prop["items"]["enum"] == [nt.value for nt in NodeType]
+    assert "Omit this field to search all node types." in node_types_prop["description"]
+
+    alias_tool = tools[TOOL_RESOLVE_ALIAS]
+    assert "kg_search_nodes" in alias_tool.description
+    alias_schema = json.loads(alias_tool.input_schema_json)
+    context_desc = alias_schema["properties"]["context"]["description"]
+    assert "PRD" in context_desc
+    assert "Omit this field unless the user explicitly names a context." in context_desc
+
+    traverse_schema = json.loads(tools[TOOL_TRAVERSE_NEIGHBORHOOD].input_schema_json)
+    traverse_props = traverse_schema["properties"]
+    assert traverse_props["edge_types"]["items"]["enum"] == [et.value for et in EdgeType]
+    assert "entity:Product" in traverse_props["start_node_ids"]["description"]
+    verified_desc = traverse_props["verified_only"]["description"]
+    assert "Set to true only if the user excludes inferred links." in verified_desc
+    deprecated_desc = traverse_props["include_deprecated"]["description"]
+    assert "Set to false only if the user excludes deprecated endpoints." in deprecated_desc

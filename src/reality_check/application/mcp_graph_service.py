@@ -58,29 +58,51 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
     (
         TOOL_GET_OVERVIEW,
         (
-            "Return high-level summary counts of the knowledge graph (total nodes/edges, "
-            "counts by node type, edge type, semantic plane, and verified vs. unverified "
-            "cross-layer edges)."
+            "Return summary counts for the knowledge graph: total nodes, total edges, "
+            "counts by node type, edge type, semantic plane, and verified and unverified "
+            "cross-layer edges."
         ),
         {"type": "object", "properties": {}, "additionalProperties": False},
     ),
     (
         TOOL_SEARCH_NODES,
         (
-            "Search knowledge graph nodes across domain and technical planes using "
-            "deterministic lexical/alias matching (and vector similarity when configured)."
+            "Search knowledge graph nodes across domain and technical planes by "
+            "deterministic lexical, alias, and vector similarity."
         ),
         {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "minLength": 1, "maxLength": 500},
-                "node_types": {"type": "array", "items": {"type": "string"}},
-                "include_deprecated": {"type": "boolean", "default": True},
+                "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": (
+                        "Search text for node names, identifiers, aliases, or descriptions."
+                    ),
+                },
+                "node_types": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": [nt.value for nt in NodeType]},
+                    "description": (
+                        "Optional list of exact NodeType values. "
+                        "Omit this field to search all node types."
+                    ),
+                },
+                "include_deprecated": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": (
+                        "Include deprecated services and endpoints when true. "
+                        "Set to false to exclude deprecated nodes."
+                    ),
+                },
                 "limit": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": MAX_MCP_SEARCH_LIMIT,
                     "default": DEFAULT_MCP_SEARCH_LIMIT,
+                    "description": "Maximum number of hits to return.",
                 },
             },
             "required": ["query"],
@@ -89,12 +111,26 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
     ),
     (
         TOOL_RESOLVE_ALIAS,
-        "Resolve an informal business term or alias to canonical DomainEntity definitions.",
+        (
+            "Resolve an informal business alias to canonical DomainEntity nodes. "
+            "Use kg_search_nodes for canonical entities or empty alias results."
+        ),
         {
             "type": "object",
             "properties": {
-                "term": {"type": "string", "minLength": 1, "maxLength": 200},
-                "context": {"type": "string"},
+                "term": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200,
+                    "description": "Informal business term or alias to resolve.",
+                },
+                "context": {
+                    "type": "string",
+                    "description": (
+                        "Optional exact glossary context tag, for example PRD. "
+                        "Omit this field unless the user explicitly names a context."
+                    ),
+                },
             },
             "required": ["term"],
             "additionalProperties": False,
@@ -103,12 +139,21 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
     (
         TOOL_GET_NODE,
         (
-            "Retrieve full embedding-free properties of a specific node by ID along with its "
-            "bounded immediate 1-hop incident edges and neighbor summaries."
+            "Return full properties for one node by exact ID, including immediate 1-hop "
+            "incident edges and neighbor summaries."
         ),
         {
             "type": "object",
-            "properties": {"node_id": {"type": "string", "minLength": 1}},
+            "properties": {
+                "node_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": (
+                        "Exact node ID to inspect, for example entity:Order or "
+                        "endpoint:Commerce Core API:cancelOrderLegacy."
+                    ),
+                }
+            },
             "required": ["node_id"],
             "additionalProperties": False,
         },
@@ -116,9 +161,9 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
     (
         TOOL_TRAVERSE_NEIGHBORHOOD,
         (
-            "Perform bounded multi-hop graph traversal from one or more seed node IDs, "
-            "returning nodes, directed edges with verified/confidence provenance, truncation "
-            "flag, and sorted evidence IDs."
+            "Traverse a bounded multi-hop neighborhood from exact seed node IDs. "
+            "Returns nodes, directed edges with verified and confidence metadata, "
+            "truncation status, and sorted evidence IDs."
         ),
         {
             "type": "object",
@@ -128,21 +173,50 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                     "items": {"type": "string", "minLength": 1},
                     "minItems": 1,
                     "maxItems": MAX_MCP_TRAVERSAL_SEEDS,
+                    "description": (
+                        "One or more exact seed node IDs, for example entity:Product. "
+                        "Look up exact IDs with kg_search_nodes or kg_resolve_alias first."
+                    ),
                 },
-                "edge_types": {"type": "array", "items": {"type": "string"}},
+                "edge_types": {
+                    "type": "array",
+                    "items": {"type": "string", "enum": [et.value for et in EdgeType]},
+                    "description": (
+                        "Optional list of exact EdgeType values. "
+                        "Omit this field to traverse all edge types."
+                    ),
+                },
                 "direction": {
                     "type": "string",
                     "enum": ["outgoing", "incoming", "both"],
                     "default": "both",
+                    "description": (
+                        "Traversal direction from seed nodes: outgoing, incoming, or both."
+                    ),
                 },
                 "max_hops": {
                     "type": "integer",
                     "minimum": 1,
                     "maximum": MAX_MCP_TRAVERSAL_HOPS,
                     "default": 1,
+                    "description": "Maximum number of hops to traverse from seed nodes.",
                 },
-                "verified_only": {"type": "boolean", "default": False},
-                "include_deprecated": {"type": "boolean", "default": True},
+                "verified_only": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": (
+                        "Set to true only if the user excludes inferred links. "
+                        "Keep false to inspect verified and inferred links."
+                    ),
+                },
+                "include_deprecated": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": (
+                        "Set to false only if the user excludes deprecated endpoints. "
+                        "Keep true to inspect active and deprecated endpoints."
+                    ),
+                },
             },
             "required": ["start_node_ids"],
             "additionalProperties": False,
