@@ -35,7 +35,7 @@ DOMAIN_TOOLS: frozenset[str] = frozenset(
 DEFAULT_DATASET_PATH: Path = Path(__file__).parent / "datasets" / "domain_explorer_flows.yaml"
 DEFAULT_LLM_BASE_URL = "http://localhost:8080"
 DEFAULT_LLM_MODEL = "default"
-DEFAULT_LLM_TIMEOUT_SECONDS = 120.0
+DEFAULT_LLM_TIMEOUT_SECONDS = 300.0
 EVAL_MAX_HISTORY_MESSAGES = 100
 
 
