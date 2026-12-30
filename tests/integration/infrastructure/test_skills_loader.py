@@ -122,12 +122,21 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
         "did not already search that term in this turn." in doc.instructions
     )
     assert "standard concepts" in doc.instructions
-    assert "Include every resolved entity ID from all alias calls" in doc.instructions
+    assert (
+        "Pass every resolved entity ID from all alias calls together in one `start_node_ids` list."
+        in doc.instructions
+    )
+    assert "Never infer attributes or UI components from an entity description." in doc.instructions
     assert "without an `entity:` prefix" in doc.instructions
     assert "call `kg_search_nodes` for every named item before `kg_traverse_neighborhood`" in (
         doc.instructions
     )
     assert "Never report an unsearched item as absent." in doc.instructions
+    assert (
+        "For cross-layer entity queries, omit `node_types` so `kg_search_nodes` "
+        "returns the `DomainEntity` seed ID." in doc.instructions
+    )
+    assert "Set `node_types` only if the user asks for one specific node type." in doc.instructions
     assert "description says unmapped" in doc.instructions
     assert 'Keep `direction` set to `"both"`' in doc.instructions
     assert "Do not set `edge_types` for entity mapping or cross-layer queries." in doc.instructions

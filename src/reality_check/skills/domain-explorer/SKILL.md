@@ -26,12 +26,14 @@ Follow these rules in order to inspect the knowledge graph accurately and within
    Never pass generic words such as `business`, `glossary`, or `entity`.
    If `kg_resolve_alias` returns zero matches, call `kg_search_nodes` only if you did not already search that term in this turn.
    If the user asks for attributes, standard concepts, rules, endpoints, schemas, or UI components, call `kg_traverse_neighborhood`.
-   Include every resolved entity ID from all alias calls in one `start_node_ids` list.
+   Pass every resolved entity ID from all alias calls together in one `start_node_ids` list.
+   Never infer attributes or UI components from an entity description.
    If the turn asks solely to resolve an alias, do not call `kg_traverse_neighborhood` or `kg_get_node`.
 5. Call `kg_search_nodes` with each plain name from the prompt, without an `entity:` prefix, to get its exact node ID.
    If the prompt names two or more entities or artifacts, call `kg_search_nodes` for every named item before `kg_traverse_neighborhood`.
    Never report an unsearched item as absent.
-   Omit `node_types` unless the user asks for one specific node type.
+   For cross-layer entity queries, omit `node_types` so `kg_search_nodes` returns the `DomainEntity` seed ID.
+   Set `node_types` only if the user asks for one specific node type.
    After you search every named item, call `kg_traverse_neighborhood` to inspect linked entities, attributes, rules, endpoints, schemas, or UI components.
    Call `kg_traverse_neighborhood` for artifact-to-entity queries even when a node description says unmapped.
 6. Call `kg_traverse_neighborhood` with exact seed node IDs from `kg_search_nodes` or `kg_resolve_alias`, such as `entity:Order`.
