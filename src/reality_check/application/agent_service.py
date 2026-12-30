@@ -6,6 +6,12 @@ import re
 import time
 from collections.abc import Callable, Sequence
 
+from reality_check.application.mcp_graph_service import (
+    TOOL_GET_NODE,
+    TOOL_RESOLVE_ALIAS,
+    TOOL_SEARCH_NODES,
+    TOOL_TRAVERSE_NEIGHBORHOOD,
+)
 from reality_check.application.ports import (
     AgentChatError,
     AgentChatLlmProvider,
@@ -47,9 +53,16 @@ _EMPTY_RETRY_PROMPT = (
     "Issue the next required tool call or provide the grounded final answer now."
 )
 _MAX_TRUNCATED_CONTINUATIONS = 2
+_MIN_MULTI_ALIAS_ENTITIES = 2
 _TRUNCATED_CONTINUE_PROMPT = (
     "Your previous reply reached the output length limit and stopped early. "
     "Continue from the exact stopping point. Do not repeat earlier text."
+)
+_UNFINISHED_SEARCH_RETRY_PROMPT = (
+    "Your search returned node summaries without graph edges. "
+    "Search any remaining named targets from the user prompt first. "
+    "After all searches finish, call kg_traverse_neighborhood with all matching node IDs "
+    "in start_node_ids before you answer."
 )
 
 _BASE_SYSTEM_PROMPT = (
@@ -80,6 +93,10 @@ class _TurnTracker:
         self.invoked_tools: list[str] = []
         self.activated_skills: set[str] = set()
         self.read_resources: set[tuple[str, str]] = set()
+        self.resolved_alias_entities: set[str] = set()
+        self.traversed_seed_ids: set[str] = set()
+        self.has_untraversed_search_hits: bool = False
+        self.completeness_retry_used: bool = False
         self.streamed_parts: list[str] = []
         self.final_response: str | None = None
         self.partial_response: str = ""
@@ -234,17 +251,100 @@ def _compact_payload_field(key: str, value: object) -> object:
     return value
 
 
+def _compact_decoded_tool_payload(decoded: dict[str, object]) -> dict[str, object]:
+    return {
+        key: _compact_payload_field(key, value)
+        for key, value in decoded.items()
+        if key != "evidence"
+    }
+
+
 def _compact_tool_output_for_llm(raw_text: str) -> str:
     """Compact JSON tool output for the model and preserve the tool contract."""
     decoded = _try_decode_json_dict(raw_text)
     if decoded is None:
         return raw_text
-    compacted = {
-        key: _compact_payload_field(key, value)
-        for key, value in decoded.items()
-        if key != "evidence"
-    }
-    return json.dumps(compacted, separators=(",", ":"), sort_keys=False)
+    return json.dumps(
+        _compact_decoded_tool_payload(decoded),
+        separators=(",", ":"),
+        sort_keys=False,
+    )
+
+
+def _string_set(raw: object) -> set[str]:
+    if not isinstance(raw, list):
+        return set()
+    return {item for item in raw if isinstance(item, str) and item}
+
+
+def _extract_resolved_alias_ids(decoded: dict[str, object]) -> set[str]:
+    matches = decoded.get("matches")
+    if not isinstance(matches, list):
+        return set()
+    entity_ids: set[str] = set()
+    for match in matches:
+        if not isinstance(match, dict):
+            continue
+        entity = match.get("entity")
+        if isinstance(entity, dict):
+            entity_id = entity.get("id")
+            if isinstance(entity_id, str) and entity_id:
+                entity_ids.add(entity_id)
+    return entity_ids
+
+
+def _has_untraversed_search_hits(decoded: dict[str, object]) -> bool:
+    hits = decoded.get("hits")
+    return decoded.get("edges_included") is False and isinstance(hits, list) and bool(hits)
+
+
+def _inject_untraversed_resolved_entities(
+    compacted: dict[str, object],
+    missing: list[str],
+    all_resolved: list[str],
+) -> None:
+    compacted["untraversed_resolved_entities"] = missing
+    reminder = (
+        f"This call omitted resolved entities {missing}. "
+        f"Before you answer, call {TOOL_TRAVERSE_NEIGHBORHOOD} with "
+        f"{all_resolved} in start_node_ids."
+    )
+    existing_next = compacted.get("next_step")
+    if isinstance(existing_next, str) and existing_next:
+        compacted["next_step"] = f"{existing_next} {reminder}"
+    else:
+        compacted["next_step"] = reminder
+
+
+def _record_kg_tool_state(
+    raw_name: str,
+    decoded: dict[str, object],
+    compacted: dict[str, object],
+    tracker: _TurnTracker,
+) -> None:
+    if raw_name == TOOL_RESOLVE_ALIAS:
+        tracker.resolved_alias_entities.update(_extract_resolved_alias_ids(decoded))
+        return
+    if raw_name == TOOL_SEARCH_NODES:
+        if _has_untraversed_search_hits(decoded):
+            tracker.has_untraversed_search_hits = True
+        return
+    if raw_name == TOOL_GET_NODE:
+        tracker.has_untraversed_search_hits = False
+        return
+    if raw_name == TOOL_TRAVERSE_NEIGHBORHOOD:
+        tracker.has_untraversed_search_hits = False
+        traversed = _string_set(decoded.get("seed_node_ids")) - _string_set(
+            decoded.get("missing_seed_node_ids")
+        )
+        tracker.traversed_seed_ids.update(traversed)
+        missing = sorted(tracker.resolved_alias_entities - tracker.traversed_seed_ids)
+        if missing:
+            _inject_untraversed_resolved_entities(
+                compacted,
+                missing,
+                sorted(tracker.resolved_alias_entities),
+            )
 
 
 def _build_skill_tool_definitions() -> tuple[McpToolDefinition, ...]:
@@ -590,7 +690,7 @@ class AgentChatService:
                 is_error=True,
             )
 
-        compacted_text = _compact_tool_output_for_llm(result.content_text)
+        compacted_text = self._prepare_tool_output_for_llm(raw_name, result, tracker)
         bounded_text, was_truncated = truncate_tool_output(
             compacted_text,
             self._bounds.max_tool_output_chars,
@@ -603,6 +703,21 @@ class AgentChatService:
             evidence=result.evidence,
             truncated=result.truncated or was_truncated,
         )
+
+    @staticmethod
+    def _prepare_tool_output_for_llm(
+        raw_name: str,
+        result: McpToolCallResult,
+        tracker: _TurnTracker,
+    ) -> str:
+        if result.is_error:
+            return _compact_tool_output_for_llm(result.content_text)
+        decoded = _try_decode_json_dict(result.content_text)
+        if decoded is None:
+            return result.content_text
+        compacted = _compact_decoded_tool_payload(decoded)
+        _record_kg_tool_state(raw_name, decoded, compacted, tracker)
+        return json.dumps(compacted, separators=(",", ":"), sort_keys=False)
 
     def _finalize_turn(
         self,
@@ -645,6 +760,45 @@ class AgentChatService:
             updated_history=updated_history,
         )
 
+    def _completeness_retry_prompt(self, step: int, tracker: _TurnTracker) -> str | None:
+        if tracker.completeness_retry_used or step + 1 >= self._bounds.max_steps:
+            return None
+        if TOOL_TRAVERSE_NEIGHBORHOOD not in self._tool_routes:
+            return None
+        if tracker.has_untraversed_search_hits and self._all_skill_names:
+            return _UNFINISHED_SEARCH_RETRY_PROMPT
+        if (
+            len(tracker.resolved_alias_entities) >= _MIN_MULTI_ALIAS_ENTITIES
+            and tracker.traversed_seed_ids
+        ):
+            missing = sorted(tracker.resolved_alias_entities - tracker.traversed_seed_ids)
+            if missing:
+                all_resolved = sorted(tracker.resolved_alias_entities)
+                return (
+                    f"You resolved {missing} in this turn, and you did not traverse them yet. "
+                    f"Before you answer, call {TOOL_TRAVERSE_NEIGHBORHOOD} with "
+                    f"{all_resolved} in start_node_ids."
+                )
+        return None
+
+    def _handle_empty_text_step(
+        self,
+        step: int,
+        tracker: _TurnTracker,
+        retry_messages: list[ChatMessage],
+    ) -> bool:
+        if tracker.partial_response:
+            tracker.final_response = tracker.partial_response
+            tracker.turn_messages.append(
+                ChatMessage(role=ChatRole.ASSISTANT, content=tracker.partial_response)
+            )
+            return True
+        if not retry_messages and step < self._bounds.max_steps:
+            retry_messages.append(ChatMessage(role=ChatRole.USER, content=_EMPTY_RETRY_PROMPT))
+            return False
+        tracker.final_response = ""
+        return True
+
     def _handle_text_step(
         self,
         step_result: ChatModelTurnResult,
@@ -655,17 +809,14 @@ class AgentChatService:
         """Finalize or schedule a continuation when a non-tool reply ends early."""
         step_text = _strip_reasoning_text(step_result.text or "".join(tracker.streamed_parts))
         if not step_text.strip():
-            if tracker.partial_response:
-                tracker.final_response = tracker.partial_response
-                tracker.turn_messages.append(
-                    ChatMessage(role=ChatRole.ASSISTANT, content=tracker.partial_response)
-                )
-                return True
-            if not retry_messages and step < self._bounds.max_steps:
-                retry_messages.append(ChatMessage(role=ChatRole.USER, content=_EMPTY_RETRY_PROMPT))
-                return False
-            tracker.final_response = ""
-            return True
+            return self._handle_empty_text_step(step, tracker, retry_messages)
+
+        completeness_prompt = self._completeness_retry_prompt(step, tracker)
+        if completeness_prompt is not None:
+            tracker.completeness_retry_used = True
+            tracker.streamed_parts = []
+            retry_messages[:] = [ChatMessage(role=ChatRole.USER, content=completeness_prompt)]
+            return False
 
         combined = _join_continued_response(tracker.partial_response, step_text)
         if (
@@ -716,12 +867,18 @@ class AgentChatService:
                 prior_resources | tracker.read_resources,
             )
             step_parts: list[str] = []
+            defer_deltas = self._completeness_retry_prompt(step, tracker) is not None
 
-            def _emit(chunk: str, buf: list[str] = step_parts) -> None:
+            def _emit(
+                chunk: str,
+                buf: list[str] = step_parts,
+                defer: bool = defer_deltas,
+            ) -> None:
                 if not chunk or is_cancelled():
                     return
                 buf.append(chunk)
-                on_text_delta(chunk)
+                if not defer:
+                    on_text_delta(chunk)
 
             step_result = self._llm.stream_completion(
                 model_messages,
@@ -735,6 +892,7 @@ class AgentChatService:
 
             if not step_result.tool_calls:
                 if self._handle_text_step(step_result, step, tracker, retry_messages):
+                    self._flush_deferred_deltas(defer_deltas, step_parts, on_text_delta)
                     return self._finalize_turn(prompt, history, tracker, steps_used=step)
                 continue
 
@@ -752,6 +910,16 @@ class AgentChatService:
 
         msg = f"Agent exceeded maximum step limit of {self._bounds.max_steps} without final answer."
         raise AgentChatError(ChatErrorCode.MAX_STEPS_EXCEEDED, msg)
+
+    @staticmethod
+    def _flush_deferred_deltas(
+        defer_deltas: bool,
+        step_parts: list[str],
+        on_text_delta: Callable[[str], None],
+    ) -> None:
+        if defer_deltas:
+            for part in step_parts:
+                on_text_delta(part)
 
     def _run_tool_calls(
         self,

@@ -1008,3 +1008,395 @@ def test_agent_compacts_traverse_payload_while_preserving_facts_and_full_evidenc
             "edge:RENDERS:ui:@acme/ui:PromoBanner->entity:Product:",
         ),
     )
+
+
+def _make_multi_alias_kg_client() -> InProcessKnowledgeGraphMcpClient:
+    repo = InMemoryKnowledgeGraphRepository()
+    repo.nodes["entity:Customer"] = DomainEntity(
+        node_id="entity:Customer",
+        entity_id="Customer",
+        canonical_name="Customer",
+        bounded_context="Accounts",
+        description="Registered buyer.",
+    )
+    repo.nodes["entity:Product"] = DomainEntity(
+        node_id="entity:Product",
+        entity_id="Product",
+        canonical_name="Product",
+        bounded_context="Catalog",
+        description="Sellable item.",
+    )
+    repo.nodes["alias:PRD:buyer"] = TermAlias(
+        node_id="alias:PRD:buyer",
+        term="buyer",
+        context="PRD",
+        source="glossary",
+    )
+    repo.nodes["alias:PRD:item"] = TermAlias(
+        node_id="alias:PRD:item",
+        term="item",
+        context="PRD",
+        source="glossary",
+    )
+    repo.edges["edge:REFERS_TO:buyer->Customer"] = GraphEdge(
+        edge_id="edge:REFERS_TO:buyer->Customer",
+        edge_type=EdgeType.REFERS_TO,
+        source_id="alias:PRD:buyer",
+        target_id="entity:Customer",
+        confidence=0.95,
+    )
+    repo.edges["edge:REFERS_TO:item->Product"] = GraphEdge(
+        edge_id="edge:REFERS_TO:item->Product",
+        edge_type=EdgeType.REFERS_TO,
+        source_id="alias:PRD:item",
+        target_id="entity:Product",
+        confidence=0.92,
+    )
+    return InProcessKnowledgeGraphMcpClient(KnowledgeGraphMcpService(repository=repo))
+
+
+def _make_domain_explorer_skill_repo() -> FakeSkillRepository:
+    doc = AgentSkillDocument(
+        metadata=AgentSkillMetadata(
+            name="domain-explorer",
+            description="Inspect domain entities and cross-layer artifacts.",
+            allowed_tools=(
+                "kg_get_overview",
+                "kg_search_nodes",
+                "kg_resolve_alias",
+                "kg_get_node",
+                "kg_traverse_neighborhood",
+            ),
+        ),
+        instructions="Follow the workflow.",
+        available_resources=("references/checklist.md",),
+    )
+    return FakeSkillRepository(
+        documents=(doc,),
+        resources={("domain-explorer", "references/checklist.md"): "Checklist rules."},
+    )
+
+
+def test_agent_injects_untraversed_resolved_entities_and_retries_omitted_alias_once() -> None:
+    import json  # noqa: PLC0415
+
+    kg_client = _make_multi_alias_kg_client()
+    llm = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall("a1", "kg_resolve_alias", '{"term": "buyer"}'),
+                        ChatToolCall("a2", "kg_resolve_alias", '{"term": "item"}'),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            "t1",
+                            "kg_traverse_neighborhood",
+                            '{"start_node_ids": ["entity:Customer"]}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                ("Premature answer omitting Product.",),
+                ChatModelTurnResult(text="Premature answer omitting Product."),
+            ),
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            "t2",
+                            "kg_traverse_neighborhood",
+                            '{"start_node_ids": ["entity:Customer", "entity:Product"]}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                ("Final comparison of Customer and Product.",),
+                ChatModelTurnResult(text="Final comparison of Customer and Product."),
+            ),
+        )
+    )
+    service = AgentChatService(llm_provider=llm, mcp_clients=(kg_client,))
+    emitted: list[str] = []
+
+    outcome = service.run_turn(
+        prompt=UserChatPrompt(message="Compare buyer and item", turn_id="t-guard-b"),
+        history=(),
+        on_text_delta=emitted.append,
+        is_cancelled=lambda: False,
+    )
+
+    assert emitted == ["Final comparison of Customer and Product."]
+    assert outcome.response_text == "Final comparison of Customer and Product."
+    assert outcome.steps_used == 5
+
+    # First traverse tool message includes untraversed_resolved_entities and reminder.
+    first_trav_msg = next(
+        msg
+        for msg in llm.calls[2][0]
+        if msg.role.value == "tool" and msg.tool_name == "kg_traverse_neighborhood"
+    )
+    first_trav_payload = json.loads(first_trav_msg.content)
+    assert first_trav_payload["untraversed_resolved_entities"] == ["entity:Product"]
+    assert "['entity:Customer', 'entity:Product']" in first_trav_payload["next_step"]
+
+    # Guard B retry nudge names missing entity and full seed list without polluting history.
+    assert any(
+        "['entity:Product']" in msg.content
+        and "['entity:Customer', 'entity:Product']" in msg.content
+        for msg in llm.calls[3][0]
+    )
+    assert all("Premature answer" not in msg.content for msg in outcome.updated_history)
+
+    # Second traverse covering both seeds omits untraversed_resolved_entities.
+    second_trav_msgs = [
+        msg
+        for msg in llm.calls[4][0]
+        if msg.role.value == "tool" and msg.tool_name == "kg_traverse_neighborhood"
+    ]
+    second_trav_payload = json.loads(second_trav_msgs[-1].content)
+    assert "untraversed_resolved_entities" not in second_trav_payload
+
+
+def test_agent_does_not_trigger_alias_guard_on_single_alias_only_turn() -> None:
+    kg_client = _make_multi_alias_kg_client()
+    llm = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(ChatToolCall("a1", "kg_resolve_alias", '{"term": "buyer"}'),),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                ("buyer resolves to Customer.",),
+                ChatModelTurnResult(text="buyer resolves to Customer."),
+            ),
+        )
+    )
+    service = AgentChatService(llm_provider=llm, mcp_clients=(kg_client,))
+    outcome = service.run_turn(
+        prompt=UserChatPrompt(message="What entity does buyer refer to?", turn_id="t-single-alias"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    assert outcome.response_text == "buyer resolves to Customer."
+    assert outcome.steps_used == 2
+
+
+def test_agent_guards_premature_search_only_stop_once_and_skips_empty_hits() -> None:
+    kg_client = _make_rich_kg_client()
+    skill_repo = _make_domain_explorer_skill_repo()
+
+    # Premature stop after search hits triggers one bounded retry and discards early text.
+    llm = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall("s0", "activate_skill", '{"name": "domain-explorer"}'),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            "s1",
+                            "read_skill_resource",
+                            '{"skill_name": "domain-explorer", '
+                            '"relative_path": "references/checklist.md"}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(ChatToolCall("k1", "kg_search_nodes", '{"query": "Product"}'),),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                ("Premature search-only reply.",),
+                ChatModelTurnResult(text="Premature search-only reply."),
+            ),
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            "k2",
+                            "kg_traverse_neighborhood",
+                            '{"start_node_ids": ["entity:Product"]}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                ("Grounded traversed answer.",),
+                ChatModelTurnResult(text="Grounded traversed answer."),
+            ),
+        )
+    )
+    service = AgentChatService(
+        llm_provider=llm,
+        mcp_clients=(kg_client,),
+        skill_repository=skill_repo,
+    )
+    emitted: list[str] = []
+    outcome = service.run_turn(
+        prompt=UserChatPrompt(message="Map Product", turn_id="t-guard-a"),
+        history=(),
+        on_text_delta=emitted.append,
+        is_cancelled=lambda: False,
+    )
+    assert emitted == ["Grounded traversed answer."]
+    assert outcome.response_text == "Grounded traversed answer."
+    assert outcome.steps_used == 6
+    assert any("kg_traverse_neighborhood" in msg.content for msg in llm.calls[4][0])
+    assert all("Premature search-only reply." not in msg.content for msg in outcome.updated_history)
+
+    # Empty search hits never trigger Guard A.
+    llm_empty = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall("s0", "activate_skill", '{"name": "domain-explorer"}'),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            "s1",
+                            "read_skill_resource",
+                            '{"skill_name": "domain-explorer", '
+                            '"relative_path": "references/checklist.md"}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(ChatToolCall("k1", "kg_search_nodes", '{"query": "Shipment"}'),),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                ("Shipment does not exist.",),
+                ChatModelTurnResult(text="Shipment does not exist."),
+            ),
+        )
+    )
+    service_empty = AgentChatService(
+        llm_provider=llm_empty,
+        mcp_clients=(kg_client,),
+        skill_repository=skill_repo,
+    )
+    empty_outcome = service_empty.run_turn(
+        prompt=UserChatPrompt(message="Map Shipment", turn_id="t-guard-a-empty"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    assert empty_outcome.response_text == "Shipment does not exist."
+    assert empty_outcome.steps_used == 4
+
+    # Guard A fires at most once if the model answers again without tools.
+    llm_bounded = FakeAgentChatLlmProvider(
+        turns=(
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall("s0", "activate_skill", '{"name": "domain-explorer"}'),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            "s1",
+                            "read_skill_resource",
+                            '{"skill_name": "domain-explorer", '
+                            '"relative_path": "references/checklist.md"}',
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(ChatToolCall("k1", "kg_search_nodes", '{"query": "Product"}'),),
+                    finish_reason="tool_calls",
+                ),
+            ),
+            (
+                ("First early answer.",),
+                ChatModelTurnResult(text="First early answer."),
+            ),
+            (
+                ("Second answer accepted.",),
+                ChatModelTurnResult(text="Second answer accepted."),
+            ),
+        )
+    )
+    service_bounded = AgentChatService(
+        llm_provider=llm_bounded,
+        mcp_clients=(kg_client,),
+        skill_repository=skill_repo,
+    )
+    bounded_outcome = service_bounded.run_turn(
+        prompt=UserChatPrompt(message="Map Product", turn_id="t-guard-a-bounded"),
+        history=(),
+        on_text_delta=lambda _c: None,
+        is_cancelled=lambda: False,
+    )
+    assert bounded_outcome.response_text == "Second answer accepted."
+    assert bounded_outcome.steps_used == 5
