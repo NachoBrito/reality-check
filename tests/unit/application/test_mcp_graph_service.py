@@ -386,3 +386,16 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert "Set to true only if the user excludes inferred links." in verified_desc
     deprecated_desc = traverse_props["include_deprecated"]["description"]
     assert "Set to false only if the user excludes deprecated endpoints." in deprecated_desc
+
+
+def test_resolve_alias_treats_blank_context_as_unfiltered() -> None:
+    service = KnowledgeGraphMcpService(repository=_build_populated_repo())
+    res = service.call_tool(
+        TOOL_RESOLVE_ALIAS,
+        json.dumps({"term": "basket", "context": "   "}),
+        call_id="a-blank",
+    )
+    assert not res.is_error
+    payload = json.loads(res.content_text)
+    assert len(payload["matches"]) == 1
+    assert payload["matches"][0]["entity"]["id"] == "domain_entity:Cart"

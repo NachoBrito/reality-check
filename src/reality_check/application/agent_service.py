@@ -65,8 +65,19 @@ class _TurnTracker:
         self.evidence_parts: list[GraphEvidence] = []
         self.invoked_tools: list[str] = []
         self.activated_skills: set[str] = set()
+        self.read_resources: set[tuple[str, str]] = set()
         self.streamed_parts: list[str] = []
         self.turn_messages: list[ChatMessage] = []
+
+
+def _try_decode_json_dict(raw: str) -> dict[str, object] | None:
+    try:
+        decoded: object = json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(decoded, dict):
+        return None
+    return {str(k): v for k, v in decoded.items()}
 
 
 def _build_skill_tool_definitions() -> tuple[McpToolDefinition, ...]:
@@ -131,7 +142,12 @@ class AgentChatService:
         self._skills = skill_repository
         self._bounds = bounds or AgentTurnBounds()
         self._tools, self._tool_routes = self._build_tool_registry()
-        self._skill_allowed_tools = self._build_skill_allowed_tools()
+        (
+            self._all_skill_names,
+            self._skill_allowed_tools,
+            self._skill_required_refs,
+            self._skill_resources,
+        ) = self._load_skill_gate_maps()
         self._gated_tool_names: frozenset[str] = frozenset(
             name for allowed in self._skill_allowed_tools.values() for name in allowed
         )
@@ -169,55 +185,114 @@ class AgentChatService:
         all_tools = (*_build_skill_tool_definitions(), *resolved) if has_skills else resolved
         return all_tools, routes
 
-    def _build_skill_allowed_tools(self) -> dict[str, frozenset[str]]:
+    def _load_skill_gate_maps(
+        self,
+    ) -> tuple[
+        frozenset[str],
+        dict[str, frozenset[str]],
+        dict[str, frozenset[str]],
+        dict[str, frozenset[str]],
+    ]:
         if self._skills is None:
-            return {}
-        return {
-            skill.name: frozenset(skill.allowed_tools)
-            for skill in self._skills.list_skills()
-            if skill.allowed_tools
-        }
+            return frozenset(), {}, {}, {}
+        all_names: set[str] = set()
+        allowed_map: dict[str, frozenset[str]] = {}
+        required_refs: dict[str, frozenset[str]] = {}
+        all_resources: dict[str, frozenset[str]] = {}
+        for skill in self._skills.list_skills():
+            all_names.add(skill.name)
+            if not skill.allowed_tools:
+                continue
+            allowed_map[skill.name] = frozenset(skill.allowed_tools)
+            doc = self._skills.load_skill(skill.name)
+            resources = doc.available_resources if doc is not None else ()
+            all_resources[skill.name] = frozenset(resources)
+            required_refs[skill.name] = frozenset(
+                path for path in resources if path.startswith("references/")
+            )
+        return frozenset(all_names), allowed_map, required_refs, all_resources
 
-    def _prior_activated_skills(self, history: tuple[ChatMessage, ...]) -> set[str]:
+    def _prior_skill_state(
+        self,
+        history: tuple[ChatMessage, ...],
+    ) -> tuple[set[str], set[tuple[str, str]]]:
         activated: set[str] = set()
+        read_resources: set[tuple[str, str]] = set()
         for msg in history:
-            if msg.role is not ChatRole.TOOL or msg.tool_name != TOOL_ACTIVATE_SKILL:
+            if msg.role is not ChatRole.TOOL or msg.tool_name not in _RESERVED_SKILL_TOOLS:
                 continue
-            try:
-                decoded: object = json.loads(msg.content)
-            except json.JSONDecodeError:
+            decoded = _try_decode_json_dict(msg.content)
+            if decoded is None:
                 continue
-            if isinstance(decoded, dict):
-                name = decoded.get("name")
-                if isinstance(name, str) and name in self._skill_allowed_tools:
-                    activated.add(name)
-        return activated
+            self._record_prior_skill_payload(msg.tool_name, decoded, activated, read_resources)
+        return activated, read_resources
 
-    def _is_tool_visible(
+    def _record_prior_skill_payload(
         self,
         tool_name: str,
-        activated_skills: set[str],
-        unlocked_tools: set[str],
-    ) -> bool:
-        if tool_name == TOOL_READ_SKILL_RESOURCE:
-            return bool(activated_skills)
-        if tool_name in self._gated_tool_names:
-            return tool_name in unlocked_tools
-        return True
+        decoded: dict[str, object],
+        activated: set[str],
+        read_resources: set[tuple[str, str]],
+    ) -> None:
+        if tool_name == TOOL_ACTIVATE_SKILL:
+            name = decoded.get("name")
+            if isinstance(name, str) and name in self._all_skill_names:
+                activated.add(name)
+            return
+        skill_name = decoded.get("skill_name")
+        rel_path = decoded.get("relative_path")
+        if isinstance(skill_name, str) and isinstance(rel_path, str):
+            read_resources.add((skill_name, rel_path))
 
-    def _visible_tools(self, activated_skills: set[str]) -> tuple[McpToolDefinition, ...]:
+    def _unlocked_skill_tools(
+        self,
+        activated_skills: set[str],
+        read_resources: set[tuple[str, str]],
+    ) -> set[str]:
+        unlocked: set[str] = set()
+        for skill_name, allowed in self._skill_allowed_tools.items():
+            if skill_name not in activated_skills:
+                continue
+            required = self._skill_required_refs.get(skill_name, frozenset())
+            if all((skill_name, ref) in read_resources for ref in required):
+                unlocked.update(allowed)
+        return unlocked
+
+    def _has_unread_skill_resources(
+        self,
+        activated_skills: set[str],
+        read_resources: set[tuple[str, str]],
+    ) -> bool:
+        return any(
+            (skill_name, rel_path) not in read_resources
+            for skill_name in activated_skills
+            for rel_path in self._skill_resources.get(skill_name, frozenset())
+        )
+
+    def _visible_tools(
+        self,
+        activated_skills: set[str],
+        read_resources: set[tuple[str, str]],
+    ) -> tuple[McpToolDefinition, ...]:
         if not self._gated_tool_names:
             return self._tools
-        unlocked = {
-            tool_name
-            for skill_name in activated_skills
-            for tool_name in self._skill_allowed_tools.get(skill_name, frozenset())
-        }
-        return tuple(
-            tool
-            for tool in self._tools
-            if self._is_tool_visible(tool.qualified_name, activated_skills, unlocked)
-        )
+        unlocked = self._unlocked_skill_tools(activated_skills, read_resources)
+        show_activate = bool(self._all_skill_names - activated_skills)
+        show_read = self._has_unread_skill_resources(activated_skills, read_resources)
+        visible: list[McpToolDefinition] = []
+        for tool in self._tools:
+            name = tool.qualified_name
+            if name == TOOL_ACTIVATE_SKILL:
+                include = show_activate
+            elif name == TOOL_READ_SKILL_RESOURCE:
+                include = show_read
+            elif name in self._gated_tool_names:
+                include = name in unlocked
+            else:
+                include = True
+            if include:
+                visible.append(tool)
+        return tuple(visible)
 
     def _build_system_message(self) -> ChatMessage:
         prompt = _BASE_SYSTEM_PROMPT
@@ -256,6 +331,7 @@ class AgentChatService:
             msg = "Fields 'skill_name' and 'relative_path' must be strings."
             raise TypeError(msg)
         res = self._skills.read_resource(skill_name.strip(), rel_path.strip())
+        tracker.read_resources.add((res.skill_name, res.relative_path))
         return {
             "skill_name": res.skill_name,
             "relative_path": res.relative_path,
@@ -399,7 +475,7 @@ class AgentChatService:
         user_msg = ChatMessage(role=ChatRole.USER, content=prompt.message.strip())
         tracker.turn_messages.append(user_msg)
         system_msg = self._build_system_message()
-        prior_skills = self._prior_activated_skills(history)
+        prior_skills, prior_resources = self._prior_skill_state(history)
 
         for step in range(1, self._bounds.max_steps + 1):
             if is_cancelled():
@@ -409,7 +485,10 @@ class AgentChatService:
                 raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
 
             model_messages = (system_msg, *history, *tracker.turn_messages)
-            visible_tools = self._visible_tools(prior_skills | tracker.activated_skills)
+            visible_tools = self._visible_tools(
+                prior_skills | tracker.activated_skills,
+                prior_resources | tracker.read_resources,
+            )
 
             def _emit(chunk: str) -> None:
                 if not chunk or is_cancelled():

@@ -623,7 +623,8 @@ class KnowledgeGraphMcpService:
         if raw_context is not None and not isinstance(raw_context, str):
             msg = "Field 'context' must be a string."
             raise TypeError(msg)
-        req = AliasResolveRequest(term=raw_term, context=raw_context)
+        normalized_context = raw_context.strip() or None if isinstance(raw_context, str) else None
+        req = AliasResolveRequest(term=raw_term, context=normalized_context)
         result = self.resolve_alias(req)
         return (
             {

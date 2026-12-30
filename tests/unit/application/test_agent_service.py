@@ -461,6 +461,23 @@ def test_agent_gates_skill_allowed_tools_until_activated_and_persists_across_tur
                     finish_reason="tool_calls",
                 ),
             ),
+            (
+                (),
+                ChatModelTurnResult(
+                    text="",
+                    tool_calls=(
+                        ChatToolCall(
+                            call_id="c2",
+                            tool_name="read_skill_resource",
+                            arguments_json=(
+                                '{"skill_name": "domain-explorer", '
+                                '"relative_path": "references/checklist.md"}'
+                            ),
+                        ),
+                    ),
+                    finish_reason="tool_calls",
+                ),
+            ),
             (("Activated.",), ChatModelTurnResult(text="Activated.")),
             (("Follow-up answered.",), ChatModelTurnResult(text="Follow-up answered.")),
         )
@@ -484,9 +501,16 @@ def test_agent_gates_skill_allowed_tools_until_activated_and_persists_across_tur
     assert "kg_get_node" in step1_tools
 
     step2_tools = [t.qualified_name for t in llm.calls[1][1]]
+    assert "activate_skill" not in step2_tools
     assert "read_skill_resource" in step2_tools
-    assert "kg_search_nodes" in step2_tools
-    assert "kg_get_overview" in step2_tools
+    assert "kg_search_nodes" not in step2_tools
+    assert "kg_get_overview" not in step2_tools
+
+    step3_tools = [t.qualified_name for t in llm.calls[2][1]]
+    assert "activate_skill" not in step3_tools
+    assert "read_skill_resource" not in step3_tools
+    assert "kg_search_nodes" in step3_tools
+    assert "kg_get_overview" in step3_tools
 
     service.run_turn(
         prompt=UserChatPrompt(message="Now traverse it", turn_id="t-gate-2"),
@@ -494,7 +518,8 @@ def test_agent_gates_skill_allowed_tools_until_activated_and_persists_across_tur
         on_text_delta=lambda _c: None,
         is_cancelled=lambda: False,
     )
-    turn2_tools = [t.qualified_name for t in llm.calls[2][1]]
-    assert "read_skill_resource" in turn2_tools
+    turn2_tools = [t.qualified_name for t in llm.calls[3][1]]
+    assert "activate_skill" not in turn2_tools
+    assert "read_skill_resource" not in turn2_tools
     assert "kg_search_nodes" in turn2_tools
     assert "kg_get_overview" in turn2_tools
