@@ -103,13 +103,19 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     assert doc is not None
     assert "references/checklist.md" in doc.available_resources
     assert "unlock the knowledge graph tools" in doc.instructions
+    assert "Never answer before you unlock and call the required knowledge graph tools." in (
+        doc.instructions
+    )
     assert "Skip `kg_get_overview`" in doc.instructions
     assert "instead of `kg_get_node`" in doc.instructions
     assert "exact uppercase source tag verbatim" in doc.instructions
     assert "PRD" not in doc.instructions
     assert "call `kg_search_nodes` instead of `kg_resolve_alias`" in doc.instructions
-    assert "Never pass generic words such as `business` or `glossary`." in doc.instructions
+    assert "Never pass generic words such as `business`, `glossary`, or `entity`." in (
+        doc.instructions
+    )
     assert "retry without `context` or call `kg_search_nodes`" in doc.instructions
+    assert "standard concepts" in doc.instructions
     assert "Include every resolved entity ID from all alias calls" in doc.instructions
     assert "call `kg_search_nodes` for every named item before `kg_traverse_neighborhood`" in (
         doc.instructions
@@ -118,6 +124,9 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     assert "description says unmapped" in doc.instructions
     assert 'Keep `direction` set to `"both"`' in doc.instructions
     assert "Do not set `edge_types` for entity mapping or cross-layer queries." in doc.instructions
+    assert "Keep `verified_only` set to `false` when the user asks which links are verified" in (
+        doc.instructions
+    )
     assert "service outage" in doc.instructions
     assert (
         "Do not guess entities, endpoints, rules, deprecation flags, or confidence scores."
@@ -145,4 +154,4 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
         checklist.content
     )
     assert "tracking_number" in checklist.content
-    assert "hypothetical paths or names" in checklist.content
+    assert "hypothetical or example URL paths" in checklist.content

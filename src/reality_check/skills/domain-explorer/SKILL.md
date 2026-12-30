@@ -12,8 +12,9 @@ allowed-tools: kg_get_overview kg_search_nodes kg_resolve_alias kg_get_node kg_t
 
 Follow these rules in order to inspect the knowledge graph accurately and within tool budgets:
 
-1. Call `read_skill_resource` first with `skill_name` `"domain-explorer"` and `relative_path` `"references/checklist.md"` to unlock the knowledge graph tools.
-   Read it once per conversation and never repeat an identical tool call.
+1. Call `read_skill_resource` immediately with `skill_name` `"domain-explorer"` and `relative_path` `"references/checklist.md"` to unlock the knowledge graph tools.
+   Never answer before you unlock and call the required knowledge graph tools.
+   Read the checklist once per conversation and never repeat an identical tool call.
 2. If the user asks for a graph overview or counts, call `kg_get_overview`.
    Skip `kg_get_overview` for targeted entity, alias, or node questions.
 3. If the user supplies an exact node ID to inspect one node, call `kg_get_node`.
@@ -21,11 +22,11 @@ Follow these rules in order to inspect the knowledge graph accurately and within
 4. If the user mentions an informal business alias, call `kg_resolve_alias`.
    For named API endpoints, schemas, or UI components, call `kg_search_nodes` instead of `kg_resolve_alias`.
    Pass `context` only if the prompt writes an exact uppercase source tag verbatim.
-   Omit `context` otherwise. Never pass generic words such as `business` or `glossary`.
+   Omit `context` otherwise. Never pass generic words such as `business`, `glossary`, or `entity`.
    If `kg_resolve_alias` returns zero matches, retry without `context` or call `kg_search_nodes`.
-   If the turn asks only to resolve an alias, do not call `kg_traverse_neighborhood` or `kg_get_node`.
-   If the user asks for attributes, rules, endpoints, schemas, or UI components, call `kg_traverse_neighborhood`.
+   If the user asks for attributes, standard concepts, rules, endpoints, schemas, or UI components, call `kg_traverse_neighborhood`.
    Include every resolved entity ID from all alias calls in one `start_node_ids` list.
+   If the turn asks solely to resolve an alias, do not call `kg_traverse_neighborhood` or `kg_get_node`.
 5. Call `kg_search_nodes` for every named entity or artifact in the prompt to get each exact node ID.
    If the prompt names two or more entities or artifacts, call `kg_search_nodes` for every named item before `kg_traverse_neighborhood`.
    Never report an unsearched item as absent.
@@ -38,6 +39,7 @@ Follow these rules in order to inspect the knowledge graph accurately and within
    Do not set `edge_types` for entity mapping or cross-layer queries.
    Set `edge_types` only if the user names one exact edge type in ALL CAPS.
    Set `verified_only` to `true` only if the user excludes inferred links.
+   Keep `verified_only` set to `false` when the user asks which links are verified or inferred.
    Set `include_deprecated` to `false` only if the user excludes deprecated endpoints.
 7. If a knowledge graph tool returns a service outage error, stop immediately without retries.
    Report only that the knowledge graph service is unavailable.

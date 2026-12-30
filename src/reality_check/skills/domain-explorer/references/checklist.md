@@ -13,4 +13,4 @@ Verify every item below before you send your final answer:
 - When a filter excludes inferred or deprecated artifacts, omit those excluded artifacts from your answer.
 - An inferred link is strictly a tool edge with `verified: false`. Never guess endpoints, schemas, rules, or UI components from domain logic.
 - Search every named entity or artifact before you report it as absent from the knowledge graph.
-- Quote absent prompt identifiers verbatim, such as `tracking_number`, and never write hypothetical paths or names for absent artifacts.
+- Quote absent prompt identifiers verbatim, such as `tracking_number`. Never write hypothetical or example URL paths, endpoints, schemas, or UI names for absent artifacts.
