@@ -107,7 +107,9 @@ def _build_skill_tool_definitions() -> tuple[McpToolDefinition, ...]:
             raw_name=TOOL_READ_SKILL_RESOURCE,
             qualified_name=TOOL_READ_SKILL_RESOURCE,
             description=(
-                "Read a bundled text file under a skill's references/ or assets/ directory."
+                "Read a bundled text file under a skill's references/ or assets/ directory. "
+                "Call with skill_name 'domain-explorer' and relative_path "
+                "'references/checklist.md' when required before your final answer."
             ),
             input_schema_json=read_schema,
         ),

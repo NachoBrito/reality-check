@@ -68,7 +68,8 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
         TOOL_SEARCH_NODES,
         (
             "Search knowledge graph nodes across domain and technical planes by "
-            "deterministic lexical, alias, and vector similarity."
+            "deterministic lexical, alias, and vector similarity. "
+            "Use kg_traverse_neighborhood after search to inspect connected edges."
         ),
         {
             "type": "object",
@@ -186,8 +187,9 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                     "uniqueItems": True,
                     "maxItems": len(EdgeType),
                     "description": (
-                        "Optional list of exact EdgeType values. "
-                        "Omit this field to traverse all edge types."
+                        "Optional edge filter. Omit this field for cross-layer queries so "
+                        "WRITES, READS, IMPLEMENTS, MAPS_TO, RENDERS, and APPLIES_TO edges "
+                        "stay included."
                     ),
                 },
                 "direction": {
