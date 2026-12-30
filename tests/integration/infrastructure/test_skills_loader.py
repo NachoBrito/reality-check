@@ -119,3 +119,4 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     assert "exact confidence decimals" in checklist.content
     assert "omit those excluded artifacts" in checklist.content
     assert "tracking_number" in checklist.content
+    assert "hypothetical example paths" in checklist.content

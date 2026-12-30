@@ -9,4 +9,5 @@ Verify every item below before you send your final answer:
 - Report exact confidence decimals from tool output, such as `0.98` or `0.5`.
 - When a filter excludes inferred or deprecated artifacts, omit those excluded artifacts from your answer.
 - State clearly when an entity, attribute, rule, endpoint, or UI component is absent from the knowledge graph.
-- Quote exact absent identifiers verbatim, such as `tracking_number`, and never invent missing artifacts.
+- Quote absent identifiers from the user prompt verbatim, such as `tracking_number`, and never invent missing artifacts.
+- Never write hypothetical example paths, endpoints, or names for absent artifacts.
