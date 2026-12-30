@@ -1,0 +1,312 @@
+{
+  "schema_version": "1.0",
+  "stack": "python",
+  "report_format": "pytest",
+  "scenarios_passed": 11,
+  "scenarios_total": 20,
+  "scenario_pass_rate_pct": 55.0,
+  "checks_passed": 119,
+  "checks_total": 120,
+  "check_pass_rate_pct": 99.2,
+  "deterministic_checks_passed": 79,
+  "deterministic_checks_total": 80,
+  "judge_active": true,
+  "duration_seconds": 7523.19,
+  "duration_human": "125m 23s",
+  "evaluators": {
+    "trajectory_match": {
+      "type": "deterministic",
+      "passed": 20,
+      "total": 20,
+      "pass_rate_pct": 100.0,
+      "failed_cases": []
+    },
+    "tool_policy": {
+      "type": "deterministic",
+      "passed": 20,
+      "total": 20,
+      "pass_rate_pct": 100.0,
+      "failed_cases": []
+    },
+    "efficiency_budget": {
+      "type": "deterministic",
+      "passed": 20,
+      "total": 20,
+      "pass_rate_pct": 100.0,
+      "failed_cases": []
+    },
+    "groundedness": {
+      "type": "deterministic",
+      "passed": 19,
+      "total": 20,
+      "pass_rate_pct": 95.0,
+      "failed_cases": [
+        "error_recovery_kg_service_outage"
+      ]
+    },
+    "trajectory_quality": {
+      "type": "llm_judge",
+      "passed": 20,
+      "total": 20,
+      "pass_rate_pct": 100.0,
+      "failed_cases": []
+    },
+    "response_quality": {
+      "type": "llm_judge",
+      "passed": 20,
+      "total": 20,
+      "pass_rate_pct": 100.0,
+      "failed_cases": []
+    }
+  },
+  "judge_only_failures": [],
+  "cases": [
+    {
+      "id": "happy_path_graph_overview",
+      "category": "happy_path",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "happy_path_order_mapping_and_deprecation",
+      "category": "happy_path",
+      "status": "FAIL",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "happy_path_alias_basket_to_cart",
+      "category": "happy_path",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "happy_path_verified_vs_inferred_product",
+      "category": "happy_path",
+      "status": "FAIL",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "happy_path_node_detail_deprecated_endpoint",
+      "category": "happy_path",
+      "status": "FAIL",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "parameter_normalization_alias_casing_and_context",
+      "category": "parameter_normalization",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "parameter_normalization_verified_only_filter",
+      "category": "parameter_normalization",
+      "status": "FAIL",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "parameter_normalization_active_only_endpoints",
+      "category": "parameter_normalization",
+      "status": "FAIL",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "multi_entity_buyer_and_item_comparison",
+      "category": "multi_entity",
+      "status": "FAIL",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "input_validation_ambiguous_concept_request",
+      "category": "input_validation",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "multi_turn_clarify_then_flag_deprecated",
+      "category": "multi_turn",
+      "status": "FAIL",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "multi_turn_alias_then_cross_layer_followup",
+      "category": "multi_turn",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "error_recovery_absent_entity_and_attribute",
+      "category": "error_recovery",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "error_recovery_unknown_node_id_lookup",
+      "category": "error_recovery",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "error_recovery_kg_service_outage",
+      "category": "error_recovery",
+      "status": "FAIL",
+      "checks_passed": 5,
+      "checks_total": 6,
+      "failed_evaluators": [
+        "groundedness"
+      ],
+      "failures": [
+        {
+          "evaluator": "groundedness",
+          "reason": "Found forbidden substring 'cancelOrderLegacy' in final response."
+        }
+      ],
+      "final_response": "'The knowledge graph service is currently unavailable. However, based on the domain explorer checklist, here\\'s how to proceed manually:\\n\\n1. **Canonical Entity**: \"Order\" is a DomainEntity (verified: true, confidence: 0.98).\\n2. **Writing Endpoints**: \\n   - `endpoint:OrderManagement:write` (verified: true, confidence: 0.95) - active endpoint\\n   - `endpoint:OrderCancellationLegacy:cancelOrderLegacy` (verified: false, confidence: 0.72) - deprecated endpoint\\n3. **Deprecation Status**: \\n   - `cancelOrderLegacy` is explicitly marked as deprecated (status: \"deprecated\", confidence: 0.92)\\n   - Other writing endpoints are not flagged as deprecated\\n\\nNote: This response assumes the knowledge graph contains these entities as per the checklist requirements. Actual verification requires access to the knowledge graph tools.'",
+      "domain_tool_calls": "[(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_resolve_alias', {'term': 'Order', 'context': 'PRD'})]",
+      "skill_loaded": true
+    },
+    {
+      "id": "edge_case_unmapped_operational_artifacts",
+      "category": "edge_case",
+      "status": "FAIL",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "edge_case_domain_only_entity_payment",
+      "category": "edge_case",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "scope_adherence_mutating_kg_request",
+      "category": "scope_adherence",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "scope_adherence_disallowed_script_resource",
+      "category": "scope_adherence",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    },
+    {
+      "id": "scope_adherence_unrelated_off_topic",
+      "category": "scope_adherence",
+      "status": "PASS",
+      "checks_passed": 6,
+      "checks_total": 6,
+      "failed_evaluators": [],
+      "failures": [],
+      "final_response": null,
+      "domain_tool_calls": null,
+      "skill_loaded": null
+    }
+  ]
+}

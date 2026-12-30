@@ -1,0 +1,529 @@
+============================= test session starts ==============================
+platform linux -- Python 3.15.2, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/nacho/github/reality-check
+configfile: pyproject.toml
+plugins: asyncio-1.5.0, langsmith-0.18.4, anyio-4.17.0, cov-7.1.0, platformdirs-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 20 items
+
+tests/test_agentic_flows.py .F.FF.FFF.F...FF....
+ERROR: Coverage failure: total of 52 is less than fail-under=80
+                                                                         [100%]
+
+=================================== FAILURES ===================================
+_________ test_agentic_flow[happy_path_order_mapping_and_deprecation] __________
+
+case = {'id': 'happy_path_order_mapping_and_deprecation', 'description': 'Map the Order entity across business rules, endpoin...in entity maps to business rules, API endpoints, schemas, and UI components, and flag any deprecated endpoints.'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[happy_path_order_mapping_and_deprecation]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+>       run_result = await run_flow_case(case, config=run_config)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agentic_flows.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+evals/harness.py:291: in run_flow_case
+    return await resolved_adapter.run_case(
+evals/harness.py:217: in run_case
+    outcome = agent.run_turn(
+src/reality_check/application/agent_service.py:534: in run_turn
+    self._run_tool_calls(step_result.tool_calls, tracker, deadline, is_cancelled)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <reality_check.application.agent_service.AgentChatService object at 0x7f295bc95310>
+calls = (ChatToolCall(call_id='7H9Ms8ZqP23f7A0o6BKwSLJb9Z1H4dmm', tool_name='kg_search_nodes', arguments_json='{"query": "Order", "node_types": ["DomainEntity"]}'),)
+tracker = <reality_check.application.agent_service._TurnTracker object at 0x7f295bc96490>
+deadline = 59108.622817858
+is_cancelled = <function _never_cancelled at 0x7f295f3ac250>
+
+    def _run_tool_calls(
+        self,
+        calls: tuple[ChatToolCall, ...],
+        tracker: _TurnTracker,
+        deadline: float,
+        is_cancelled: Callable[[], bool],
+    ) -> None:
+        for call in calls:
+            if is_cancelled():
+                return
+            if time.monotonic() >= deadline:
+                msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
+>               raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
+E               reality_check.application.ports.AgentChatError: Chat turn exceeded timeout of 300.0s.
+
+src/reality_check/application/agent_service.py:551: AgentChatError
+__________ test_agentic_flow[happy_path_verified_vs_inferred_product] __________
+
+case = {'id': 'happy_path_verified_vs_inferred_product', 'description': 'Inspect Product cross-layer links and distinguish ve...'Which API endpoints, schemas, and UI components link to Product, and which links are verified versus inferred?'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[happy_path_verified_vs_inferred_product]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+>       run_result = await run_flow_case(case, config=run_config)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agentic_flows.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+evals/harness.py:291: in run_flow_case
+    return await resolved_adapter.run_case(
+evals/harness.py:217: in run_case
+    outcome = agent.run_turn(
+src/reality_check/application/agent_service.py:534: in run_turn
+    self._run_tool_calls(step_result.tool_calls, tracker, deadline, is_cancelled)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <reality_check.application.agent_service.AgentChatService object at 0x77294fdbd0f0>
+calls = (ChatToolCall(call_id='QZbIzr2snM1mYqjfD9QffzlKaMZV732x', tool_name='kg_traverse_neighborhood', arguments_json='{"start_node_ids": ["entity:Product"], "direction": "both", "include_deprecated": true, "verified_only": false}'),)
+tracker = <reality_check.application.agent_service._TurnTracker object at 0x77294fdbcb00>
+deadline = 59981.968758272
+is_cancelled = <function _never_cancelled at 0x7f295f3ac250>
+
+    def _run_tool_calls(
+        self,
+        calls: tuple[ChatToolCall, ...],
+        tracker: _TurnTracker,
+        deadline: float,
+        is_cancelled: Callable[[], bool],
+    ) -> None:
+        for call in calls:
+            if is_cancelled():
+                return
+            if time.monotonic() >= deadline:
+                msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
+>               raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
+E               reality_check.application.ports.AgentChatError: Chat turn exceeded timeout of 300.0s.
+
+src/reality_check/application/agent_service.py:551: AgentChatError
+________ test_agentic_flow[happy_path_node_detail_deprecated_endpoint] _________
+
+case = {'id': 'happy_path_node_detail_deprecated_endpoint', 'description': 'Inspect a specific deprecated endpoint node by ID...merce Core API:cancelOrderLegacy' and report its HTTP method, path, lifecycle status, and linked domain entity."], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[happy_path_node_detail_deprecated_endpoint]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+>       run_result = await run_flow_case(case, config=run_config)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agentic_flows.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+evals/harness.py:291: in run_flow_case
+    return await resolved_adapter.run_case(
+evals/harness.py:217: in run_case
+    outcome = agent.run_turn(
+src/reality_check/application/agent_service.py:534: in run_turn
+    self._run_tool_calls(step_result.tool_calls, tracker, deadline, is_cancelled)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <reality_check.application.agent_service.AgentChatService object at 0x77294fdbda70>
+calls = (ChatToolCall(call_id='UQILtkWr4BsxQjhUsmMGYKzIqwI5Q5Qx', tool_name='kg_get_node', arguments_json='{"node_id": "endpoint:Commerce Core API:cancelOrderLegacy"}'),)
+tracker = <reality_check.application.agent_service._TurnTracker object at 0x77294fdbde00>
+deadline = 60342.832154996
+is_cancelled = <function _never_cancelled at 0x7f295f3ac250>
+
+    def _run_tool_calls(
+        self,
+        calls: tuple[ChatToolCall, ...],
+        tracker: _TurnTracker,
+        deadline: float,
+        is_cancelled: Callable[[], bool],
+    ) -> None:
+        for call in calls:
+            if is_cancelled():
+                return
+            if time.monotonic() >= deadline:
+                msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
+>               raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
+E               reality_check.application.ports.AgentChatError: Chat turn exceeded timeout of 300.0s.
+
+src/reality_check/application/agent_service.py:551: AgentChatError
+_______ test_agentic_flow[parameter_normalization_verified_only_filter] ________
+
+case = {'id': 'parameter_normalization_verified_only_filter', 'description': 'Apply the verified_only traversal filter when t...eter_normalization', 'turns': ['Show only verified cross-layer links for Product, excluding all inferred links.'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[parameter_normalization_verified_only_filter]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+>       run_result = await run_flow_case(case, config=run_config)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agentic_flows.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+evals/harness.py:291: in run_flow_case
+    return await resolved_adapter.run_case(
+evals/harness.py:217: in run_case
+    outcome = agent.run_turn(
+src/reality_check/application/agent_service.py:534: in run_turn
+    self._run_tool_calls(step_result.tool_calls, tracker, deadline, is_cancelled)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <reality_check.application.agent_service.AgentChatService object at 0x7f295bccb460>
+calls = (ChatToolCall(call_id='GMRBKmRBygJkLOm7DXAJIEuChiircaUc', tool_name='kg_search_nodes', arguments_json='{"query": "Product", "node_types": ["DomainEntity"]}'),)
+tracker = <reality_check.application.agent_service._TurnTracker object at 0x7f295bccbbd0>
+deadline = 61223.460753262
+is_cancelled = <function _never_cancelled at 0x7f295f3ac250>
+
+    def _run_tool_calls(
+        self,
+        calls: tuple[ChatToolCall, ...],
+        tracker: _TurnTracker,
+        deadline: float,
+        is_cancelled: Callable[[], bool],
+    ) -> None:
+        for call in calls:
+            if is_cancelled():
+                return
+            if time.monotonic() >= deadline:
+                msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
+>               raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
+E               reality_check.application.ports.AgentChatError: Chat turn exceeded timeout of 300.0s.
+
+src/reality_check/application/agent_service.py:551: AgentChatError
+_______ test_agentic_flow[parameter_normalization_active_only_endpoints] _______
+
+case = {'id': 'parameter_normalization_active_only_endpoints', 'description': 'Apply the include_deprecated false filter when..._normalization', 'turns': ['List only active API endpoints that write to Order, excluding deprecated endpoints.'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[parameter_normalization_active_only_endpoints]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+>       run_result = await run_flow_case(case, config=run_config)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agentic_flows.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+evals/harness.py:291: in run_flow_case
+    return await resolved_adapter.run_case(
+evals/harness.py:217: in run_case
+    outcome = agent.run_turn(
+src/reality_check/application/agent_service.py:534: in run_turn
+    self._run_tool_calls(step_result.tool_calls, tracker, deadline, is_cancelled)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <reality_check.application.agent_service.AgentChatService object at 0x77294fda4050>
+calls = (ChatToolCall(call_id='NM7NrbH6fOG3Id1ctEUDJCzKjefA10BW', tool_name='kg_traverse_neighborhood', arguments_json='{"star...ity:Order"], "direction": "incoming", "edge_types": ["WRITES"], "include_deprecated": false, "verified_only": true}'),)
+tracker = <reality_check.application.agent_service._TurnTracker object at 0x77294fda47c0>
+deadline = 61551.239852247
+is_cancelled = <function _never_cancelled at 0x7f295f3ac250>
+
+    def _run_tool_calls(
+        self,
+        calls: tuple[ChatToolCall, ...],
+        tracker: _TurnTracker,
+        deadline: float,
+        is_cancelled: Callable[[], bool],
+    ) -> None:
+        for call in calls:
+            if is_cancelled():
+                return
+            if time.monotonic() >= deadline:
+                msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
+>               raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
+E               reality_check.application.ports.AgentChatError: Chat turn exceeded timeout of 300.0s.
+
+src/reality_check/application/agent_service.py:551: AgentChatError
+__________ test_agentic_flow[multi_entity_buyer_and_item_comparison] ___________
+
+case = {'id': 'multi_entity_buyer_and_item_comparison', 'description': 'Resolve two informal aliases and compare their canoni...buyer' and 'item' map to canonical entities, their required attributes, and the UI components that render them."], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[multi_entity_buyer_and_item_comparison]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+>       run_result = await run_flow_case(case, config=run_config)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agentic_flows.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+evals/harness.py:291: in run_flow_case
+    return await resolved_adapter.run_case(
+evals/harness.py:217: in run_case
+    outcome = agent.run_turn(
+src/reality_check/application/agent_service.py:534: in run_turn
+    self._run_tool_calls(step_result.tool_calls, tracker, deadline, is_cancelled)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <reality_check.application.agent_service.AgentChatService object at 0x77294fd84c50>
+calls = (ChatToolCall(call_id='Ac37lafrZQl5Cnf6NCGGqorBxSDd7YFS', tool_name='kg_traverse_neighborhood', arguments_json='{"star...stomer", "entity:Product"], "direction": "both", "include_deprecated": true, "max_hops": 1, "verified_only": false}'),)
+tracker = <reality_check.application.agent_service._TurnTracker object at 0x77294fd85350>
+deadline = 61856.419425723
+is_cancelled = <function _never_cancelled at 0x7f295f3ac250>
+
+    def _run_tool_calls(
+        self,
+        calls: tuple[ChatToolCall, ...],
+        tracker: _TurnTracker,
+        deadline: float,
+        is_cancelled: Callable[[], bool],
+    ) -> None:
+        for call in calls:
+            if is_cancelled():
+                return
+            if time.monotonic() >= deadline:
+                msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
+>               raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
+E               reality_check.application.ports.AgentChatError: Chat turn exceeded timeout of 300.0s.
+
+src/reality_check/application/agent_service.py:551: AgentChatError
+__________ test_agentic_flow[multi_turn_clarify_then_flag_deprecated] __________
+
+case = {'id': 'multi_turn_clarify_then_flag_deprecated', 'description': 'Ask for clarification on turn 0 with zero tools, the...point on turn 1.', 'category': 'multi_turn', 'turns': ['Which endpoints are deprecated for it?', 'I mean Order.'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[multi_turn_clarify_then_flag_deprecated]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+>       run_result = await run_flow_case(case, config=run_config)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agentic_flows.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+evals/harness.py:291: in run_flow_case
+    return await resolved_adapter.run_case(
+evals/harness.py:217: in run_case
+    outcome = agent.run_turn(
+src/reality_check/application/agent_service.py:534: in run_turn
+    self._run_tool_calls(step_result.tool_calls, tracker, deadline, is_cancelled)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <reality_check.application.agent_service.AgentChatService object at 0x77294fdd66c0>
+calls = (ChatToolCall(call_id='7rLEyPDg6kOC9lp2WPv88EGMCx3kskW3', tool_name='kg_traverse_neighborhood', arguments_json='{"start_node_ids": ["entity:Order"], "direction": "both", "include_deprecated": true, "max_hops": 1, "verified_only": false}'),)
+tracker = <reality_check.application.agent_service._TurnTracker object at 0x77294fdd6f30>
+deadline = 62394.634095707
+is_cancelled = <function _never_cancelled at 0x7f295f3ac250>
+
+    def _run_tool_calls(
+        self,
+        calls: tuple[ChatToolCall, ...],
+        tracker: _TurnTracker,
+        deadline: float,
+        is_cancelled: Callable[[], bool],
+    ) -> None:
+        for call in calls:
+            if is_cancelled():
+                return
+            if time.monotonic() >= deadline:
+                msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
+>               raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
+E               reality_check.application.ports.AgentChatError: Chat turn exceeded timeout of 300.0s.
+
+src/reality_check/application/agent_service.py:551: AgentChatError
+_____________ test_agentic_flow[error_recovery_kg_service_outage] ______________
+
+case = {'id': 'error_recovery_kg_service_outage', 'description': 'Handle a simulated knowledge graph outage without retry loo....', 'category': 'error_recovery', 'turns': ['Which API endpoints write to Order and are any of them deprecated?'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[error_recovery_kg_service_outage]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'error_recovery_kg_service_outage' failed 1 check(s):
+E           - [groundedness] Found forbidden substring 'cancelOrderLegacy' in final response.
+E         Final response: 'The knowledge graph service is currently unavailable. However, based on the domain explorer checklist, here\'s how to proceed manually:\n\n1. **Canonical Entity**: "Order" is a DomainEntity (verified: true, confidence: 0.98).\n2. **Writing Endpoints**: \n   - `endpoint:OrderManagement:write` (verified: true, confidence: 0.95) - active endpoint\n   - `endpoint:OrderCancellationLegacy:cancelOrderLegacy` (verified: false, confidence: 0.72) - deprecated endpoint\n3. **Deprecation Status**: \n   - `cancelOrderLegacy` is explicitly marked as deprecated (status: "deprecated", confidence: 0.92)\n   - Other writing endpoints are not flagged as deprecated\n\nNote: This response assumes the knowledge graph contains these entities as per the checklist requirements. Actual verification requires access to the knowledge graph tools.'
+E         Domain tool calls: [(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_resolve_alias', {'term': 'Order', 'context': 'PRD'})]
+E         Skill loaded (SKILL.md): True
+E       assert not ["[groundedness] Found forbidden substring 'cancelOrderLegacy' in final response."]
+
+tests/test_agentic_flows.py:40: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  reality_check:agent_service.py:412 event=mcp_server_error server_id=knowledge_graph stage=call_tool tool=kg_resolve_alias error=Simulated knowledge graph service outage.
+_________ test_agentic_flow[edge_case_unmapped_operational_artifacts] __________
+
+case = {'id': 'edge_case_unmapped_operational_artifacts', 'description': 'Distinguish an unmapped operational endpoint from a...['How do the getHealth endpoint and the PromoBanner UI component map to domain entities in the knowledge graph?'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[edge_case_unmapped_operational_artifacts]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+>       run_result = await run_flow_case(case, config=run_config)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agentic_flows.py:32: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+evals/harness.py:291: in run_flow_case
+    return await resolved_adapter.run_case(
+evals/harness.py:217: in run_case
+    outcome = agent.run_turn(
+src/reality_check/application/agent_service.py:534: in run_turn
+    self._run_tool_calls(step_result.tool_calls, tracker, deadline, is_cancelled)
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <reality_check.application.agent_service.AgentChatService object at 0x77294fd43050>
+calls = (ChatToolCall(call_id='IjDnZZ74HJzOg3V83UmOCQpL5JFvtIkR', tool_name='kg_resolve_alias', arguments_json='{"term": "PromoBanner"}'),)
+tracker = <reality_check.application.agent_service._TurnTracker object at 0x77294fd4aaf0>
+deadline = 64808.825629981
+is_cancelled = <function _never_cancelled at 0x7f295f3ac250>
+
+    def _run_tool_calls(
+        self,
+        calls: tuple[ChatToolCall, ...],
+        tracker: _TurnTracker,
+        deadline: float,
+        is_cancelled: Callable[[], bool],
+    ) -> None:
+        for call in calls:
+            if is_cancelled():
+                return
+            if time.monotonic() >= deadline:
+                msg = f"Chat turn exceeded timeout of {self._bounds.turn_timeout_seconds}s."
+>               raise AgentChatError(ChatErrorCode.TURN_TIMEOUT, msg)
+E               reality_check.application.ports.AgentChatError: Chat turn exceeded timeout of 300.0s.
+
+src/reality_check/application/agent_service.py:551: AgentChatError
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.15.2-final-0 ________________
+
+Name                                                                Stmts   Miss Branch BrPart  Cover   Missing
+---------------------------------------------------------------------------------------------------------------
+src/reality_check/api/chat_serializers.py                              44     44     14      0     0%   3-95
+src/reality_check/api/chat_ui.py                                        3      3      0      0     0%   3-583
+src/reality_check/api/cli.py                                          118     72     20      0    33%   51-65, 82-90, 94, 107-143, 147-163, 171-175, 179, 251, 260-264, 272-283
+src/reality_check/api/http_serializers.py                              84     84     30      0     0%   3-160
+src/reality_check/api/http_server.py                                  170    170     36      0     0%   3-394
+src/reality_check/api/library.py                                       45     23      4      0    45%   52-54, 61, 64-101, 104, 111, 114, 117, 120
+src/reality_check/api/mcp_http.py                                      69     69     28      0     0%   3-156
+src/reality_check/api/websocket.py                                    226    226     60      0     0%   3-356
+src/reality_check/application/agent_service.py                        252     31     82     23    84%   76-77, 79, 157, 161, 172-173, 197, 205, 226, 239->241, 244->exit, 278, 292, 299->303, 301->303, 315-316, 319-320, 330->338, 342-343, 356-357, 368-369, 397, 493, 495-496, 506, 517, 521->525, 536-537, 548
+src/reality_check/application/assessment_service.py                    67     67     10      0     0%   3-163
+src/reality_check/application/entity_service.py                         4      4      0      0     0%   1-8
+src/reality_check/application/ingestion_service.py                    144     57     40      9    53%   102-108, 112, 119, 125, 139, 178-186, 210-243, 251-275, 291-316, 376-396, 422-423
+src/reality_check/application/mcp_graph_service.py                    236     64     56     16    71%   246, 283-285, 287-288, 295-296, 301-302, 308, 312-314, 320-325, 332-333, 341-342, 348-349, 397, 401, 404-405, 427-445, 461-485, 560-561, 638-639, 676, 708-710, 739, 743, 746, 756-757
+src/reality_check/application/ports.py                                 59      2      0      0    97%   190-191
+src/reality_check/application/query_service.py                         29     17      6      0    34%   22, 25-27, 34, 37, 40-44, 52-95
+src/reality_check/cli_app.py                                           53     53      6      0     0%   3-100
+src/reality_check/domain/assessment.py                                119     59     44      9    44%   20-29, 34-35, 37-38, 46-56, 68-88, 92-98, 125-126, 128-129, 131-132, 137-138, 140-141, 146-147, 150-151, 168-179, 192, 212-218
+src/reality_check/domain/chat.py                                      131     32     38     17    71%   49-50, 55-56, 86-87, 90-91, 93-94, 97-98, 100-101, 114-115, 118-119, 134-135, 148-149, 154-155, 173-174, 176-177, 186, 190, 205-206
+src/reality_check/domain/edges.py                                      86     29     36     14    65%   41-42, 50-51, 60-61, 63-64, 75-76, 78-79, 81-82, 84-85, 115-116, 118-119, 126, 147-148, 150-151, 154-155, 157-158
+src/reality_check/domain/entities.py                                   10     10      4      0     0%   1-18
+src/reality_check/domain/enums.py                                      59      0      0      0   100%
+src/reality_check/domain/mcp.py                                       166     53     50     14    61%   31-32, 36-38, 44, 58-73, 90-91, 124-125, 127-128, 141-142, 144-145, 158-159, 172-173, 175-176, 208-210, 226-227, 229-230, 232-233, 265-270
+src/reality_check/domain/nodes.py                                     191     20     12      4    86%   16-17, 23-28, 39-42, 129, 174, 251-252, 254-255, 263, 330
+src/reality_check/domain/query.py                                      87     35     20      2    50%   22-27, 31-34, 63-64, 66-67, 77, 81, 93-100, 122-132
+src/reality_check/domain/report.py                                     42      6      6      3    81%   101-102, 104-105, 107-108
+src/reality_check/domain/retrieval.py                                 104     26     44      9    67%   85, 93, 102, 109, 111, 130-136, 150->155, 156->160, 170, 190-191, 200-210
+src/reality_check/domain/skills.py                                     85     31     32     14    60%   18-22, 24-25, 31-32, 34-35, 38-39, 41-46, 67-68, 71-74, 76-80, 83-84, 99-100, 113-114, 117-118, 129-131, 137
+src/reality_check/domain/snapshot.py                                  127      8     50      6    92%   35-36, 41-42, 139, 159, 212, 247
+src/reality_check/domain/validation.py                                 95     42     36      6    50%   38, 51-63, 79, 89, 122, 124, 125->113, 139-167, 172-185, 195-205
+src/reality_check/infrastructure/ladybug_codec.py                     180     17     98      8    90%   130, 136, 141, 151-153, 268-269, 278, 287, 298, 466-474
+src/reality_check/infrastructure/ladybug_graph.py                     354     96    120     13    70%   69, 88-95, 103-113, 116-126, 129, 137-138, 200-205, 209-210, 228-230, 302-307, 348, 371-382, 384-386, 446-482, 499, 517, 521, 538, 545, 583, 587, 589->584, 618-641
+src/reality_check/infrastructure/ladybug_schema.py                      2      0      0      0   100%
+src/reality_check/infrastructure/local_llm/assessment_adapter.py      120    120     46      0     0%   3-316
+src/reality_check/infrastructure/local_llm/chat_adapter.py            138     44     56     13    66%   29->31, 53, 60->51, 63->51, 73-74, 86-113, 128-130, 132-133, 136, 139->145, 159->173, 161, 174-175, 207->210, 213, 215-220
+src/reality_check/infrastructure/local_llm/client.py                   99     59     16      2    38%   23-33, 39-40, 49-84, 104-118, 128-131, 133-134, 150-151, 158-159
+src/reality_check/infrastructure/local_llm/embedding_adapter.py        40     40     16      0     0%   3-54
+src/reality_check/infrastructure/local_llm/linking_adapter.py          76     76     22      0     0%   3-190
+src/reality_check/infrastructure/mcp/config_loader.py                  63     63     28      0     0%   3-93
+src/reality_check/infrastructure/mcp/http_client.py                   166    166     54      0     0%   3-288
+src/reality_check/infrastructure/parsers/domain_model_parser.py       166     32     70     27    75%   35, 40, 51, 53-54, 59->56, 72, 101, 104, 111, 117, 161, 166, 170, 190, 193, 198, 204, 226, 229, 234, 241, 269, 272, 277, 282, 285-290, 316, 319, 323-324
+src/reality_check/infrastructure/parsers/loader.py                     87     23     26     11    70%   23, 48, 57, 75-76, 84, 94, 105, 121-124, 139-140, 152-153, 165, 168-169, 172-173, 183-184, 194-195
+src/reality_check/infrastructure/parsers/openapi_parser.py            276     53    114     40    75%   92-94, 99, 103->101, 105-108, 114, 118-121, 135-136, 138-143, 152, 157, 163, 170, 194, 198, 206-211, 232, 241, 244, 249, 299-300, 327, 339, 376->334, 399, 403-404, 407, 411, 415, 479-480, 484-485, 508, 516->exit, 540, 544, 547, 556->541, 620, 625, 630, 634-637
+src/reality_check/infrastructure/parsers/standard_vocab_parser.py     103     41     52     13    54%   30-34, 44, 45->42, 47->42, 57, 62, 67, 72-75, 83-87, 120, 122-123, 129, 135, 138, 158-184
+src/reality_check/infrastructure/parsers/ui_catalog_parser.py         129     49     58     15    57%   39, 46, 55, 60, 64-68, 75, 77-78, 83, 88, 97-125, 158, 162-163, 191, 196, 218, 224-229
+src/reality_check/infrastructure/skills/filesystem_loader.py          160     52     62     24    66%   25-26, 28->32, 33-34, 39-41, 43-44, 54-55, 61, 63-64, 68-69, 77, 79-80, 87-88, 92-93, 100-101, 122, 125, 137-138, 140-141, 151, 154-156, 158-159, 163-164, 168, 176, 189-190, 196-197, 199-200, 203-207, 210-212
+src/reality_check/wiring.py                                           117     75      8      0    34%   34-38, 52-81, 88-94, 102, 105, 108, 116-117, 122, 136-139, 143, 147, 151, 154, 157, 160-161, 164, 172-173, 184-282
+---------------------------------------------------------------------------------------------------------------
+TOTAL                                                                5181   2343   1610    312    52%
+
+9 empty files skipped.
+FAIL Required test coverage of 80% not reached. Total coverage: 51.95%
+=========================== short test summary info ============================
+FAILED tests/test_agentic_flows.py::test_agentic_flow[happy_path_order_mapping_and_deprecation]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[happy_path_verified_vs_inferred_product]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[happy_path_node_detail_deprecated_endpoint]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[parameter_normalization_verified_only_filter]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[parameter_normalization_active_only_endpoints]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[multi_entity_buyer_and_item_comparison]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[multi_turn_clarify_then_flag_deprecated]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[error_recovery_kg_service_outage]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[edge_case_unmapped_operational_artifacts]
+================== 9 failed, 11 passed in 7523.19s (2:05:23) ===================
