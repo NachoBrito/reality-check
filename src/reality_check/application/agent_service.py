@@ -58,6 +58,7 @@ _TRUNCATED_CONTINUE_PROMPT = (
     "Your previous reply reached the output length limit and stopped early. "
     "Continue from the exact stopping point. Do not repeat earlier text."
 )
+_WITHHELD_REPLY_PLACEHOLDER = "Incomplete answer withheld pending additional graph lookup."
 _UNFINISHED_SEARCH_RETRY_PROMPT = (
     "Your search returned node summaries without graph edges. "
     "Search any remaining named targets from the user prompt first. "
@@ -815,7 +816,10 @@ class AgentChatService:
         if completeness_prompt is not None:
             tracker.completeness_retry_used = True
             tracker.streamed_parts = []
-            retry_messages[:] = [ChatMessage(role=ChatRole.USER, content=completeness_prompt)]
+            retry_messages[:] = [
+                ChatMessage(role=ChatRole.ASSISTANT, content=_WITHHELD_REPLY_PLACEHOLDER),
+                ChatMessage(role=ChatRole.USER, content=completeness_prompt),
+            ]
             return False
 
         combined = _join_continued_response(tracker.partial_response, step_text)

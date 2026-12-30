@@ -25,7 +25,14 @@ from reality_check.domain.mcp import (
     NeighborhoodRequest,
     NodeDetailRequest,
 )
-from reality_check.domain.nodes import Attribute, DomainEntity, Endpoint, TermAlias
+from reality_check.domain.nodes import (
+    Attribute,
+    DomainEntity,
+    Endpoint,
+    Service,
+    TermAlias,
+    UIComponent,
+)
 from tests.unit.application.fakes import FakeEmbeddingProvider, InMemoryKnowledgeGraphRepository
 
 
@@ -971,3 +978,97 @@ def test_traverse_surfaces_unexpanded_domain_entities_at_two_or_more_hops() -> N
     )
     assert not all_seeded.is_error
     assert "unexpanded_domain_entities" not in json.loads(all_seeded.content_text)
+
+
+def test_traverse_flags_unmapped_technical_seeds_in_multi_seed_queries() -> None:
+    repo = InMemoryKnowledgeGraphRepository()
+    svc = Service(
+        node_id="service:Commerce Core API",
+        name="Commerce Core API",
+        version="1.0.0",
+        base_url="https://api.example.com",
+        owner_team="platform",
+    )
+    health_ep = Endpoint(
+        node_id="endpoint:Commerce Core API:getHealth",
+        service_name="Commerce Core API",
+        operation_id="getHealth",
+        method="GET",
+        path="/health",
+        summary="Health check",
+        description="Operational liveness endpoint",
+        status=LifecycleStatus.ACTIVE,
+    )
+    banner_ui = UIComponent(
+        node_id="ui:@acme/ui:PromoBanner",
+        component_name="PromoBanner",
+        library_path="@acme/ui",
+        description="Promotional banner",
+        props_schema="{}",
+    )
+    product = DomainEntity(
+        node_id="entity:Product",
+        entity_id="Product",
+        canonical_name="Product",
+        bounded_context="catalog",
+        description="Catalog product",
+    )
+    for node in (svc, health_ep, banner_ui, product):
+        repo.nodes[node.node_id] = node
+    repo.edges["edge:exposes:svc->getHealth"] = GraphEdge(
+        edge_id="edge:exposes:svc->getHealth",
+        edge_type=EdgeType.EXPOSES,
+        source_id=svc.node_id,
+        target_id=health_ep.node_id,
+    )
+    repo.edges["edge:renders:PromoBanner->Product"] = GraphEdge(
+        edge_id="edge:renders:PromoBanner->Product",
+        edge_type=EdgeType.RENDERS,
+        source_id=banner_ui.node_id,
+        target_id=product.node_id,
+        verified=False,
+        confidence=0.5,
+    )
+    service = KnowledgeGraphMcpService(repository=repo)
+
+    res = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps(
+            {
+                "start_node_ids": [
+                    "endpoint:Commerce Core API:getHealth",
+                    "ui:@acme/ui:PromoBanner",
+                ]
+            }
+        ),
+        call_id="t-unmapped-tech",
+    )
+    assert not res.is_error
+    payload = json.loads(res.content_text)
+    assert payload["unmapped_technical_seeds"] == ["endpoint:Commerce Core API:getHealth"]
+    assert (
+        "Technical seeds with zero DomainEntity links: "
+        "['endpoint:Commerce Core API:getHealth']." in payload["next_step"]
+    )
+    assert "Report them as unmapped to any DomainEntity." in payload["next_step"]
+    assert (
+        "Do not link them to another seed's DomainEntity through a Service or EXPOSES edge."
+        in payload["next_step"]
+    )
+
+    # Filtered traversal omits unmapped_technical_seeds.
+    verified_only = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps(
+            {
+                "start_node_ids": [
+                    "endpoint:Commerce Core API:getHealth",
+                    "ui:@acme/ui:PromoBanner",
+                ],
+                "verified_only": True,
+            }
+        ),
+        call_id="t-unmapped-tech-ver",
+    )
+    assert not verified_only.is_error
+    assert "unmapped_technical_seeds" not in json.loads(verified_only.content_text)

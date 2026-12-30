@@ -12,6 +12,7 @@ from reality_check.domain.assessment import (
 )
 from reality_check.domain.enums import (
     EdgeType,
+    GraphPlane,
     LifecycleStatus,
     NodeType,
     TraversalDirection,
@@ -419,6 +420,7 @@ class _TraverseHints:
     excluded_edge_types: tuple[str, ...]
     absent_artifact_types: tuple[str, ...]
     unexpanded_domain_entities: tuple[str, ...]
+    unmapped_technical_seeds: tuple[str, ...]
 
 
 def _is_unfiltered_traverse(req: NeighborhoodRequest) -> bool:
@@ -493,6 +495,13 @@ def _build_traverse_content_hints(hints: _TraverseHints) -> list[str]:
             "Their attributes and UI components are incomplete. "
             "To inspect them, include those entity IDs in start_node_ids."
         )
+    if hints.unmapped_technical_seeds:
+        parts.append(
+            f"Technical seeds with zero DomainEntity links: "
+            f"{list(hints.unmapped_technical_seeds)}. "
+            "Report them as unmapped to any DomainEntity. "
+            "Do not link them to another seed's DomainEntity through a Service or EXPOSES edge."
+        )
     return parts
 
 
@@ -566,6 +575,34 @@ def _collect_unexpanded_domain_entities(
     )
 
 
+def _collect_unmapped_technical_seeds(
+    req: NeighborhoodRequest,
+    result: NeighborhoodResult,
+    missing_seeds: tuple[str, ...],
+) -> tuple[str, ...]:
+    if missing_seeds or not _is_unfiltered_traverse(req):
+        return ()
+    seed_set = set(req.start_node_ids)
+    domain_entity_ids = {
+        node.id for node in result.nodes if node.node_type is NodeType.DOMAIN_ENTITY
+    }
+    mapped_seeds: set[str] = set()
+    for edge in result.edges:
+        if edge.source in seed_set and edge.target in domain_entity_ids:
+            mapped_seeds.add(edge.source)
+        elif edge.target in seed_set and edge.source in domain_entity_ids:
+            mapped_seeds.add(edge.target)
+    return tuple(
+        sorted(
+            node.id
+            for node in result.nodes
+            if node.id in seed_set
+            and node.plane is GraphPlane.TECHNICAL
+            and node.id not in mapped_seeds
+        )
+    )
+
+
 def _attach_optional_traverse_fields(
     payload: dict[str, object],
     hints: _TraverseHints,
@@ -577,6 +614,7 @@ def _attach_optional_traverse_fields(
         ("excluded_edge_types", hints.excluded_edge_types),
         ("absent_artifact_types", hints.absent_artifact_types),
         ("unexpanded_domain_entities", hints.unexpanded_domain_entities),
+        ("unmapped_technical_seeds", hints.unmapped_technical_seeds),
     )
     for key, values in optional_fields:
         if values:
@@ -980,6 +1018,7 @@ class KnowledgeGraphMcpService:
             excluded_edge_types=tuple(self._find_excluded_edge_types(req, result)),
             absent_artifact_types=_collect_absent_artifact_types(req, result, missing_seeds),
             unexpanded_domain_entities=_collect_unexpanded_domain_entities(req, result),
+            unmapped_technical_seeds=_collect_unmapped_technical_seeds(req, result, missing_seeds),
         )
 
     def _exec_traverse(

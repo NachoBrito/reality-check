@@ -1156,12 +1156,11 @@ def test_agent_injects_untraversed_resolved_entities_and_retries_omitted_alias_o
     assert first_trav_payload["untraversed_resolved_entities"] == ["entity:Product"]
     assert "['entity:Customer', 'entity:Product']" in first_trav_payload["next_step"]
 
-    # Guard B retry nudge names missing entity and full seed list without polluting history.
-    assert any(
-        "['entity:Product']" in msg.content
-        and "['entity:Customer', 'entity:Product']" in msg.content
-        for msg in llm.calls[3][0]
-    )
+    # Guard B retry inserts an assistant message before the user nudge for role alternation.
+    assert llm.calls[3][0][-2].role.value == "assistant"
+    assert llm.calls[3][0][-1].role.value == "user"
+    assert "['entity:Product']" in llm.calls[3][0][-1].content
+    assert "['entity:Customer', 'entity:Product']" in llm.calls[3][0][-1].content
     assert all("Premature answer" not in msg.content for msg in outcome.updated_history)
 
     # Second traverse covering both seeds omits untraversed_resolved_entities.
