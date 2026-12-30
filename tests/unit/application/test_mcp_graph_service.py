@@ -380,8 +380,9 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert "kg_search_nodes" in alias_tool.description
     alias_schema = json.loads(alias_tool.input_schema_json)
     context_desc = alias_schema["properties"]["context"]["description"]
-    assert "PRD" not in context_desc
-    assert "Omit this field unless the user explicitly names a glossary context." in context_desc
+    assert "PRD" in context_desc
+    assert "Omit context if the user names no tag." in context_desc
+    assert "Never pass generic words such as business." in context_desc
 
     node_tool = tools[TOOL_GET_NODE]
     assert "user supplies" in node_tool.description
@@ -393,6 +394,10 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert traverse_props["edge_types"]["items"]["enum"] == [et.value for et in EdgeType]
     assert traverse_props["edge_types"]["uniqueItems"] is True
     assert traverse_props["edge_types"]["maxItems"] == len(EdgeType)
+    edge_types_desc = traverse_props["edge_types"]["description"]
+    assert "Always omit this field for cross-layer or multi-artifact queries" in edge_types_desc
+    assert "APPLIES_TO" in edge_types_desc
+    assert "HAS_ATTRIBUTE" in edge_types_desc
     assert "entity:Product" in traverse_props["start_node_ids"]["description"]
     direction_desc = traverse_props["direction"]["description"]
     for edge_label in ("WRITES", "READS", "IMPLEMENTS", "RENDERS", "APPLIES_TO"):
@@ -416,3 +421,51 @@ def test_resolve_alias_treats_blank_context_as_unfiltered() -> None:
     payload = json.loads(res.content_text)
     assert len(payload["matches"]) == 1
     assert payload["matches"][0]["entity"]["id"] == "domain_entity:Cart"
+
+
+def test_search_and_alias_results_include_traversal_next_step_only_when_non_empty() -> None:
+    service = KnowledgeGraphMcpService(repository=_build_populated_repo())
+
+    hit_search = service.call_tool(
+        TOOL_SEARCH_NODES,
+        json.dumps({"query": "Cart"}),
+        call_id="s-hit",
+    )
+    assert not hit_search.is_error
+    hit_search_payload = json.loads(hit_search.content_text)
+    assert hit_search_payload["edges_included"] is False
+    assert "kg_traverse_neighborhood" in hit_search_payload["next_step"]
+    assert "stale" in hit_search_payload["next_step"]
+
+    hit_alias = service.call_tool(
+        TOOL_RESOLVE_ALIAS,
+        json.dumps({"term": "basket", "context": "checkout"}),
+        call_id="a-hit",
+    )
+    assert not hit_alias.is_error
+    hit_alias_payload = json.loads(hit_alias.content_text)
+    assert hit_alias_payload["edges_included"] is False
+    assert "kg_traverse_neighborhood" in hit_alias_payload["next_step"]
+    assert "stop here" in hit_alias_payload["next_step"]
+
+    empty_search = service.call_tool(
+        TOOL_SEARCH_NODES,
+        json.dumps({"query": "NonexistentConceptXYZ"}),
+        call_id="s-empty",
+    )
+    assert not empty_search.is_error
+    search_payload = json.loads(empty_search.content_text)
+    assert search_payload["hits"] == []
+    assert "edges_included" not in search_payload
+    assert "next_step" not in search_payload
+
+    empty_alias = service.call_tool(
+        TOOL_RESOLVE_ALIAS,
+        json.dumps({"term": "unknown_term"}),
+        call_id="a-empty",
+    )
+    assert not empty_alias.is_error
+    alias_payload = json.loads(empty_alias.content_text)
+    assert alias_payload["matches"] == []
+    assert "edges_included" not in alias_payload
+    assert "next_step" not in alias_payload

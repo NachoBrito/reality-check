@@ -133,8 +133,9 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                 "context": {
                     "type": "string",
                     "description": (
-                        "Optional glossary context tag. "
-                        "Omit this field unless the user explicitly names a glossary context."
+                        "Optional glossary tag, such as PRD, only if the user writes that "
+                        "exact tag. Omit context if the user names no tag. "
+                        "Never pass generic words such as business."
                     ),
                 },
             },
@@ -191,9 +192,10 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                     "uniqueItems": True,
                     "maxItems": len(EdgeType),
                     "description": (
-                        "Optional edge filter. Omit this field for cross-layer queries so "
-                        "WRITES, READS, IMPLEMENTS, MAPS_TO, RENDERS, and APPLIES_TO edges "
-                        "stay included."
+                        "Optional edge filter. Always omit this field for cross-layer or "
+                        "multi-artifact queries so HAS_ATTRIBUTE, APPLIES_TO, WRITES, "
+                        "READS, IMPLEMENTS, MAPS_TO, and RENDERS edges stay included. "
+                        "Pass edge_types only if the user requests one specific edge type."
                     ),
                 },
                 "direction": {
@@ -604,21 +606,26 @@ class KnowledgeGraphMcpService:
             limit=_parse_int(args.get("limit"), "limit", DEFAULT_MCP_SEARCH_LIMIT),
         )
         result = self.search_nodes(req)
-        return (
-            {
-                "hits": [
-                    {
-                        "node": encode_snapshot_node(hit.node),
-                        "score": hit.score,
-                        "match_source": hit.match_source,
-                    }
-                    for hit in result.hits
-                ],
-                "total_candidates": result.total_candidates,
-                "evidence": _encode_evidence(result.evidence),
-            },
-            result.evidence,
-        )
+        payload: dict[str, object] = {
+            "hits": [
+                {
+                    "node": encode_snapshot_node(hit.node),
+                    "score": hit.score,
+                    "match_source": hit.match_source,
+                }
+                for hit in result.hits
+            ],
+            "total_candidates": result.total_candidates,
+            "evidence": _encode_evidence(result.evidence),
+        }
+        if result.hits:
+            payload["edges_included"] = False
+            payload["next_step"] = (
+                "Search results omit graph edges and node descriptions can be stale. "
+                "Call kg_traverse_neighborhood with the matching node IDs to check "
+                "verified and inferred edges."
+            )
+        return payload, result.evidence
 
     def _exec_resolve_alias(
         self,
@@ -633,20 +640,25 @@ class KnowledgeGraphMcpService:
         normalized_context = raw_context.strip() or None if isinstance(raw_context, str) else None
         req = AliasResolveRequest(term=raw_term, context=normalized_context)
         result = self.resolve_alias(req)
-        return (
-            {
-                "matches": [
-                    {
-                        "alias": encode_snapshot_node(project_node(match.alias)),
-                        "entity": encode_snapshot_node(project_node(match.entity)),
-                        "confidence": match.confidence,
-                    }
-                    for match in result.matches
-                ],
-                "evidence": _encode_evidence(result.evidence),
-            },
-            result.evidence,
-        )
+        payload: dict[str, object] = {
+            "matches": [
+                {
+                    "alias": encode_snapshot_node(project_node(match.alias)),
+                    "entity": encode_snapshot_node(project_node(match.entity)),
+                    "confidence": match.confidence,
+                }
+                for match in result.matches
+            ],
+            "evidence": _encode_evidence(result.evidence),
+        }
+        if result.matches:
+            payload["edges_included"] = False
+            payload["next_step"] = (
+                "If the user asks only for the canonical entity, stop here. "
+                "If the user also asks for attributes, rules, endpoints, schemas, "
+                "or UI components, call kg_traverse_neighborhood with the resolved entity IDs."
+            )
+        return payload, result.evidence
 
     def _exec_get_node(
         self,
