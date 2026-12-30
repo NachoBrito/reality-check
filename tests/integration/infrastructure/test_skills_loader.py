@@ -107,6 +107,7 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     assert "Batch multiple seed IDs" in doc.instructions
 
     checklist = repo.read_resource("domain-explorer", "references/checklist.md")
+    assert "Include every returned endpoint" in checklist.content
     assert "exact confidence decimals" in checklist.content
     assert "omit those excluded artifacts" in checklist.content
     assert "tracking_number" in checklist.content
