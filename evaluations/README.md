@@ -8,3 +8,4 @@ Each row links to the analysis, progress comparison, task list, and raw output.
 | Timestamp | Git HEAD | Command or Mode | Result | Checks | Duration | Analysis | Progress | Tasks | Raw Output |
 | :--- | :---: | :--- | :---: | :---: | :---: | :--- | :--- | :--- | :--- |
 | `2026-12-30_07-55-16` | `2791661` | `uv run pytest tests/test_agentic_flows.py --run-live-agent --run-judge` | 3/20 (15%) | 69/120 (57.5%) | 21m 40s | [analysis.md](./2026-12-30_07-55-16/analysis.md) | — (baseline) | [tasks.md](./2026-12-30_07-55-16/tasks.md) | [report](./2026-12-30_07-55-16/report) |
+| `2026-12-30_09-03-34` | `349e67e` | `uv run pytest tests/test_agentic_flows.py --run-live-agent --run-judge` | 14/20 (70%) | 106/120 (88.3%) | 25m 13s | [analysis.md](./2026-12-30_09-03-34/analysis.md) | [progress.md](./2026-12-30_09-03-34/progress.md) | [tasks.md](./2026-12-30_09-03-34/tasks.md) | [report](./2026-12-30_09-03-34/report) |
