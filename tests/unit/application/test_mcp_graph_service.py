@@ -382,9 +382,10 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     alias_schema = json.loads(alias_tool.input_schema_json)
     context_desc = alias_schema["properties"]["context"]["description"]
     assert "PRD" not in context_desc
-    assert "exact tag" in context_desc
-    assert "Omit context if the user names no tag." in context_desc
-    assert "Never pass generic words such as business." in context_desc
+    assert "exact uppercase source tag" in context_desc
+    assert "verbatim" in context_desc
+    assert "Omit context otherwise." in context_desc
+    assert "Never pass generic words such as business or glossary." in context_desc
 
     node_tool = tools[TOOL_GET_NODE]
     assert "user supplies" in node_tool.description
@@ -425,7 +426,7 @@ def test_resolve_alias_treats_blank_context_as_unfiltered() -> None:
     assert payload["matches"][0]["entity"]["id"] == "domain_entity:Cart"
 
 
-def test_search_and_alias_results_include_traversal_next_step_only_when_non_empty() -> None:
+def test_search_alias_and_traverse_results_emit_scoped_next_step_hints() -> None:
     service = KnowledgeGraphMcpService(repository=_build_populated_repo())
 
     hit_search = service.call_tool(
@@ -436,9 +437,11 @@ def test_search_and_alias_results_include_traversal_next_step_only_when_non_empt
     assert not hit_search.is_error
     hit_search_payload = json.loads(hit_search.content_text)
     assert hit_search_payload["edges_included"] is False
-    assert "kg_traverse_neighborhood" in hit_search_payload["next_step"]
+    assert "covers only this query" in hit_search_payload["next_step"]
     assert "stale" in hit_search_payload["next_step"]
-    assert "search them first" in hit_search_payload["next_step"]
+    assert "never proves another unsearched target" in hit_search_payload["next_step"]
+    assert "call kg_search_nodes for each one first" in hit_search_payload["next_step"]
+    assert "kg_traverse_neighborhood" in hit_search_payload["next_step"]
     assert "one start_node_ids list" in hit_search_payload["next_step"]
 
     hit_alias = service.call_tool(
@@ -462,15 +465,44 @@ def test_search_and_alias_results_include_traversal_next_step_only_when_non_empt
     search_payload = json.loads(empty_search.content_text)
     assert search_payload["hits"] == []
     assert "edges_included" not in search_payload
-    assert "next_step" not in search_payload
+    assert "covers only this query" in search_payload["next_step"]
+    assert "never proves another unsearched target" in search_payload["next_step"]
+    assert "call kg_search_nodes for each one" in search_payload["next_step"]
 
-    empty_alias = service.call_tool(
+    empty_alias_with_context = service.call_tool(
+        TOOL_RESOLVE_ALIAS,
+        json.dumps({"term": "basket", "context": "glossary"}),
+        call_id="a-empty-ctx",
+    )
+    assert not empty_alias_with_context.is_error
+    alias_ctx_payload = json.loads(empty_alias_with_context.content_text)
+    assert alias_ctx_payload["matches"] == []
+    assert "edges_included" not in alias_ctx_payload
+    assert "context filter" in alias_ctx_payload["next_step"]
+    assert "exact uppercase tag" in alias_ctx_payload["next_step"]
+    assert "without context" in alias_ctx_payload["next_step"]
+    assert "kg_search_nodes" in alias_ctx_payload["next_step"]
+
+    empty_alias_no_context = service.call_tool(
         TOOL_RESOLVE_ALIAS,
         json.dumps({"term": "unknown_term"}),
-        call_id="a-empty",
+        call_id="a-empty-no-ctx",
     )
-    assert not empty_alias.is_error
-    alias_payload = json.loads(empty_alias.content_text)
-    assert alias_payload["matches"] == []
-    assert "edges_included" not in alias_payload
-    assert "next_step" not in alias_payload
+    assert not empty_alias_no_context.is_error
+    alias_no_ctx_payload = json.loads(empty_alias_no_context.content_text)
+    assert alias_no_ctx_payload["matches"] == []
+    assert "edges_included" not in alias_no_ctx_payload
+    assert "kg_search_nodes" in alias_no_ctx_payload["next_step"]
+    assert "before you report it as absent" in alias_no_ctx_payload["next_step"]
+
+    traverse_res = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps({"start_node_ids": ["domain_entity:Cart"]}),
+        call_id="t-scope",
+    )
+    assert not traverse_res.is_error
+    traverse_payload = json.loads(traverse_res.content_text)
+    assert "only the listed seed_node_ids" in traverse_payload["next_step"]
+    assert "never proves an unsearched target" in traverse_payload["next_step"]
+    assert "call kg_search_nodes for it first" in traverse_payload["next_step"]
+    assert "Otherwise, answer from these results." in traverse_payload["next_step"]

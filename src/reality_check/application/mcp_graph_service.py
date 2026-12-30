@@ -134,9 +134,10 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                 "context": {
                     "type": "string",
                     "description": (
-                        "Optional glossary tag only if the user writes that exact tag. "
-                        "Omit context if the user names no tag. "
-                        "Never pass generic words such as business."
+                        "Pass an exact uppercase source tag only if the user prompt "
+                        "writes it verbatim. "
+                        "Omit context otherwise. "
+                        "Never pass generic words such as business or glossary."
                     ),
                 },
             },
@@ -623,10 +624,20 @@ class KnowledgeGraphMcpService:
         if result.hits:
             payload["edges_included"] = False
             payload["next_step"] = (
-                "Search results omit graph edges and node descriptions can be stale. "
-                "If the prompt names other entities or artifacts, search them first. "
-                "Then call kg_traverse_neighborhood once with all matching node IDs "
-                "in one start_node_ids list to check verified and inferred edges."
+                "This search covers only this query and omits graph edges. "
+                "Node descriptions can be stale. "
+                "It never proves another unsearched target from the prompt is absent. "
+                "If the prompt names other entities or artifacts, call kg_search_nodes "
+                "for each one first. "
+                "After you search all targets, call kg_traverse_neighborhood once with "
+                "all matching node IDs in one start_node_ids list."
+            )
+        else:
+            payload["next_step"] = (
+                "This search covers only this query and never proves another unsearched "
+                "target is absent. "
+                "If the prompt names other entities or artifacts, call kg_search_nodes "
+                "for each one."
             )
         return payload, result.evidence
 
@@ -662,6 +673,18 @@ class KnowledgeGraphMcpService:
                 "or UI components, call kg_traverse_neighborhood with every resolved "
                 "entity ID. Include all resolved entity IDs from all alias calls in "
                 "one start_node_ids list."
+            )
+        elif normalized_context is not None:
+            payload["next_step"] = (
+                "No alias matched that context filter. "
+                "Retry kg_resolve_alias with the exact uppercase tag from the prompt "
+                "or without context. "
+                "If that fails, call kg_search_nodes with the term."
+            )
+        else:
+            payload["next_step"] = (
+                "No alias matched this term. "
+                "Call kg_search_nodes with this term before you report it as absent."
             )
         return payload, result.evidence
 
@@ -730,6 +753,13 @@ class KnowledgeGraphMcpService:
                 "edges": [encode_snapshot_edge(edge) for edge in result.edges],
                 "truncated": result.truncated,
                 "evidence": _encode_evidence(result.evidence),
+                "next_step": (
+                    "This neighborhood covers only the listed seed_node_ids. "
+                    "It never proves an unsearched target from the prompt is absent. "
+                    "If any named entity or artifact remains unsearched, call "
+                    "kg_search_nodes for it first. "
+                    "Otherwise, answer from these results."
+                ),
             },
             result.evidence,
         )
