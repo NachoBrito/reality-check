@@ -28,7 +28,7 @@ Follow these rules in order to inspect the knowledge graph accurately and within
    If the user asks for attributes, standard concepts, rules, endpoints, schemas, or UI components, call `kg_traverse_neighborhood`.
    Include every resolved entity ID from all alias calls in one `start_node_ids` list.
    If the turn asks solely to resolve an alias, do not call `kg_traverse_neighborhood` or `kg_get_node`.
-5. Call `kg_search_nodes` for every named entity or artifact in the prompt to get each exact node ID.
+5. Call `kg_search_nodes` with each plain name from the prompt, without an `entity:` prefix, to get its exact node ID.
    If the prompt names two or more entities or artifacts, call `kg_search_nodes` for every named item before `kg_traverse_neighborhood`.
    Never report an unsearched item as absent.
    Omit `node_types` unless the user asks for one specific node type.

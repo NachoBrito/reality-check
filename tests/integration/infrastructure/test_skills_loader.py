@@ -123,6 +123,7 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     )
     assert "standard concepts" in doc.instructions
     assert "Include every resolved entity ID from all alias calls" in doc.instructions
+    assert "without an `entity:` prefix" in doc.instructions
     assert "call `kg_search_nodes` for every named item before `kg_traverse_neighborhood`" in (
         doc.instructions
     )
