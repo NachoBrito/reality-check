@@ -21,9 +21,10 @@ Follow these rules in order to inspect the knowledge graph accurately and within
    For cross-layer entity mapping or follow-up mapping questions, call `kg_traverse_neighborhood` instead of `kg_get_node`.
 4. If the user mentions an informal business alias, call `kg_resolve_alias`.
    For named API endpoints, schemas, or UI components, call `kg_search_nodes` instead of `kg_resolve_alias`.
-   Omit `context` unless the prompt writes an exact uppercase source tag verbatim.
+   If the prompt writes an uppercase acronym tag verbatim (`PRD`, `ERP`, or `CRM`), pass that exact tag as `context`.
+   Otherwise, omit `context`.
    Never pass generic words such as `business`, `glossary`, or `entity`.
-   If `kg_resolve_alias` returns zero matches, retry without `context` or call `kg_search_nodes`.
+   If `kg_resolve_alias` returns zero matches, call `kg_search_nodes` only if you did not already search that term in this turn.
    If the user asks for attributes, standard concepts, rules, endpoints, schemas, or UI components, call `kg_traverse_neighborhood`.
    Include every resolved entity ID from all alias calls in one `start_node_ids` list.
    If the turn asks solely to resolve an alias, do not call `kg_traverse_neighborhood` or `kg_get_node`.

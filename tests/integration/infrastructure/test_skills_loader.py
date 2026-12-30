@@ -108,13 +108,19 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     )
     assert "Skip `kg_get_overview`" in doc.instructions
     assert "instead of `kg_get_node`" in doc.instructions
-    assert "exact uppercase source tag verbatim" in doc.instructions
-    assert "PRD" not in doc.instructions
+    assert (
+        "If the prompt writes an uppercase acronym tag verbatim (`PRD`, `ERP`, or `CRM`), "
+        "pass that exact tag as `context`." in doc.instructions
+    )
+    assert "Otherwise, omit `context`." in doc.instructions
     assert "call `kg_search_nodes` instead of `kg_resolve_alias`" in doc.instructions
     assert "Never pass generic words such as `business`, `glossary`, or `entity`." in (
         doc.instructions
     )
-    assert "retry without `context` or call `kg_search_nodes`" in doc.instructions
+    assert (
+        "If `kg_resolve_alias` returns zero matches, call `kg_search_nodes` only if you "
+        "did not already search that term in this turn." in doc.instructions
+    )
     assert "standard concepts" in doc.instructions
     assert "Include every resolved entity ID from all alias calls" in doc.instructions
     assert "call `kg_search_nodes` for every named item before `kg_traverse_neighborhood`" in (
