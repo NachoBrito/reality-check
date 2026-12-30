@@ -769,7 +769,7 @@ def test_traverse_surfaces_excluded_edge_types_and_always_emits_anti_fabrication
         in all_edges_payload["next_step"]
     )
 
-    # Verified-only filtered traversal still emits anti-fabrication text.
+    # Verified-only filtered traversal confirms exclusion, avoids repeat, and bans fabrication.
     verified_res = service.call_tool(
         TOOL_TRAVERSE_NEIGHBORHOOD,
         json.dumps({"start_node_ids": ["domain_entity:Cart"], "verified_only": True}),
@@ -778,8 +778,196 @@ def test_traverse_surfaces_excluded_edge_types_and_always_emits_anti_fabrication
     assert not verified_res.is_error
     verified_payload = json.loads(verified_res.content_text)
     assert "excluded_edge_types" not in verified_payload
+    assert "absent_artifact_types" not in verified_payload
+    assert (
+        "Inferred links (verified=false) stayed excluded because verified_only is true."
+        in verified_payload["next_step"]
+    )
+    assert "If the user excludes inferred links, keep this result." in verified_payload["next_step"]
+    assert "Do not repeat this call." in verified_payload["next_step"]
     assert (
         "Never write example or hypothetical URL paths, endpoints, "
         "schemas, rules, or UI components for absent artifact types."
         in verified_payload["next_step"]
     )
+
+    # Verified-only traversal with edge_types omits the no-repeat directive when edges stay hidden.
+    verified_filtered = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps(
+            {
+                "start_node_ids": ["domain_entity:Cart"],
+                "edge_types": ["WRITES"],
+                "verified_only": True,
+            }
+        ),
+        call_id="t-verified-edge-filter",
+    )
+    assert not verified_filtered.is_error
+    verified_filtered_payload = json.loads(verified_filtered.content_text)
+    assert (
+        "Inferred links (verified=false) stayed excluded because verified_only is true."
+        in verified_filtered_payload["next_step"]
+    )
+    assert "Do not repeat this call." not in verified_filtered_payload["next_step"]
+
+
+def test_traverse_emits_absent_artifact_types_on_unfiltered_traversals_only() -> None:
+    repo = InMemoryKnowledgeGraphRepository()
+    payment = DomainEntity(
+        node_id="entity:Payment",
+        entity_id="Payment",
+        canonical_name="Payment",
+        bounded_context="billing",
+        description="Settlement record for an order",
+    )
+    repo.nodes[payment.node_id] = payment
+    service = KnowledgeGraphMcpService(repository=repo)
+
+    unfiltered = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps({"start_node_ids": ["entity:Payment"]}),
+        call_id="t-absent-all",
+    )
+    assert not unfiltered.is_error
+    unfiltered_payload = json.loads(unfiltered.content_text)
+    assert unfiltered_payload["absent_artifact_types"] == [
+        "BusinessRule",
+        "Endpoint",
+        "SchemaDTO",
+        "UIComponent",
+    ]
+    assert (
+        "Zero artifacts exist for these seeds in absent_artifact_types:"
+        in (unfiltered_payload["next_step"])
+    )
+    assert (
+        "Do not suggest further searches or write example paths for those types."
+        in unfiltered_payload["next_step"]
+    )
+
+    # Filtered traversals omit absent_artifact_types.
+    for call_id, extra_args in (
+        ("t-absent-ver", {"verified_only": True}),
+        ("t-absent-dep", {"include_deprecated": False}),
+        ("t-absent-dir", {"direction": "outgoing"}),
+        ("t-absent-edge", {"edge_types": ["WRITES"]}),
+    ):
+        filtered = service.call_tool(
+            TOOL_TRAVERSE_NEIGHBORHOOD,
+            json.dumps({"start_node_ids": ["entity:Payment"], **extra_args}),
+            call_id=call_id,
+        )
+        assert not filtered.is_error
+        filtered_payload = json.loads(filtered.content_text)
+        assert "absent_artifact_types" not in filtered_payload
+
+    # Missing seed omits absent_artifact_types.
+    missing = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps({"start_node_ids": ["entity:Missing"]}),
+        call_id="t-absent-missing",
+    )
+    assert not missing.is_error
+    assert "absent_artifact_types" not in json.loads(missing.content_text)
+
+    # Populated Cart repo returns Endpoint, so only the other three types stay absent.
+    cart_service = KnowledgeGraphMcpService(repository=_build_populated_repo())
+    cart_res = cart_service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps({"start_node_ids": ["domain_entity:Cart"]}),
+        call_id="t-absent-partial",
+    )
+    assert not cart_res.is_error
+    assert json.loads(cart_res.content_text)["absent_artifact_types"] == [
+        "BusinessRule",
+        "SchemaDTO",
+        "UIComponent",
+    ]
+
+
+def test_traverse_surfaces_unexpanded_domain_entities_at_two_or_more_hops() -> None:
+    repo = InMemoryKnowledgeGraphRepository()
+    customer = DomainEntity(
+        node_id="entity:Customer",
+        entity_id="Customer",
+        canonical_name="Customer",
+        bounded_context="accounts",
+        description="Registered buyer",
+    )
+    order = DomainEntity(
+        node_id="entity:Order",
+        entity_id="Order",
+        canonical_name="Order",
+        bounded_context="orders",
+        description="Purchase order",
+    )
+    product = DomainEntity(
+        node_id="entity:Product",
+        entity_id="Product",
+        canonical_name="Product",
+        bounded_context="catalog",
+        description="Catalog item",
+    )
+    for node in (customer, order, product):
+        repo.nodes[node.node_id] = node
+    repo.edges["edge:rel:Customer->Order"] = GraphEdge(
+        edge_id="edge:rel:Customer->Order",
+        edge_type=EdgeType.RELATES_TO,
+        source_id="entity:Customer",
+        target_id="entity:Order",
+        relation_type="PLACES",
+        cardinality="1:N",
+    )
+    repo.edges["edge:rel:Order->Product"] = GraphEdge(
+        edge_id="edge:rel:Order->Product",
+        edge_type=EdgeType.RELATES_TO,
+        source_id="entity:Order",
+        target_id="entity:Product",
+        relation_type="CONTAINS",
+        cardinality="N:M",
+    )
+    service = KnowledgeGraphMcpService(repository=repo)
+
+    # One-hop traversal omits unexpanded_domain_entities.
+    one_hop = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps({"start_node_ids": ["entity:Customer"], "max_hops": 1}),
+        call_id="t-unexp-1hop",
+    )
+    assert not one_hop.is_error
+    one_hop_payload = json.loads(one_hop.content_text)
+    assert "unexpanded_domain_entities" not in one_hop_payload
+
+    # Two-hop traversal flags non-seed DomainEntity nodes in sorted order.
+    two_hop = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps({"start_node_ids": ["entity:Customer"], "max_hops": 2}),
+        call_id="t-unexp-2hop",
+    )
+    assert not two_hop.is_error
+    two_hop_payload = json.loads(two_hop.content_text)
+    assert two_hop_payload["unexpanded_domain_entities"] == ["entity:Order", "entity:Product"]
+    assert (
+        "Unexpanded non-seed entities: ['entity:Order', 'entity:Product']."
+        in (two_hop_payload["next_step"])
+    )
+    assert "Their attributes and UI components are incomplete." in two_hop_payload["next_step"]
+    assert (
+        "To inspect them, include those entity IDs in start_node_ids."
+        in (two_hop_payload["next_step"])
+    )
+
+    # Including all returned entities as seeds omits unexpanded_domain_entities.
+    all_seeded = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps(
+            {
+                "start_node_ids": ["entity:Customer", "entity:Order", "entity:Product"],
+                "max_hops": 2,
+            }
+        ),
+        call_id="t-unexp-seeded",
+    )
+    assert not all_seeded.is_error
+    assert "unexpanded_domain_entities" not in json.loads(all_seeded.content_text)

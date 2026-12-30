@@ -1,6 +1,8 @@
 """Read-only deterministic Knowledge Graph MCP tool service and in-process MCP client."""
 
 import json
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 from reality_check.application.ports import EmbeddingProvider, GraphReadRepository
 from reality_check.domain.assessment import (
@@ -54,6 +56,13 @@ TOOL_TRAVERSE_NEIGHBORHOOD = "kg_traverse_neighborhood"
 
 _VECTOR_MIN_SCORE = 0.25
 _DOMAIN_SEED_FALLBACK_LIMIT = 3
+_MULTI_HOP_THRESHOLD = 2
+_TRACKED_ARTIFACT_TYPES: tuple[str, ...] = (
+    NodeType.BUSINESS_RULE.value,
+    NodeType.ENDPOINT.value,
+    NodeType.SCHEMA_DTO.value,
+    NodeType.UI_COMPONENT.value,
+)
 
 _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
     (
@@ -402,6 +411,16 @@ def _build_resolve_alias_match_next_step(resolved_ids: list[str]) -> str:
     )
 
 
+@dataclass(frozen=True)
+class _TraverseHints:
+    missing_seeds: tuple[str, ...]
+    inferred_edges: tuple[dict[str, object], ...]
+    returned_attributes: tuple[str, ...]
+    excluded_edge_types: tuple[str, ...]
+    absent_artifact_types: tuple[str, ...]
+    unexpanded_domain_entities: tuple[str, ...]
+
+
 def _is_unfiltered_traverse(req: NeighborhoodRequest) -> bool:
     return (
         not req.edge_types
@@ -411,16 +430,79 @@ def _is_unfiltered_traverse(req: NeighborhoodRequest) -> bool:
     )
 
 
+def _build_traverse_filter_hints(
+    req: NeighborhoodRequest,
+    hints: _TraverseHints,
+) -> list[str]:
+    parts: list[str] = []
+    if hints.excluded_edge_types:
+        parts.append(
+            f"The edge_types filter excluded connected edge types "
+            f"{list(hints.excluded_edge_types)}. "
+            "To map attributes, rules, UI components, or cross-layer links, "
+            "call kg_traverse_neighborhood again and omit edge_types."
+        )
+    if not req.include_deprecated:
+        parts.append(
+            "Deprecated endpoints were excluded because include_deprecated is false. "
+            "Keep this result if the user excluded deprecated endpoints. "
+            "If the user asked which endpoints are deprecated, call "
+            "kg_traverse_neighborhood with include_deprecated set to true."
+        )
+    if req.verified_only:
+        parts.append(
+            "Inferred links (verified=false) stayed excluded because verified_only is true. "
+            "If the user excludes inferred links, keep this result."
+        )
+        if not hints.excluded_edge_types:
+            parts.append("Do not repeat this call.")
+    if _is_unfiltered_traverse(req):
+        parts.append(
+            "All edge types for these seeds are included. "
+            "Do not repeat this call. "
+            "Any artifact type absent from returned_node_types does not exist "
+            "for these seeds."
+        )
+    if hints.absent_artifact_types:
+        parts.append(
+            f"Zero artifacts exist for these seeds in absent_artifact_types: "
+            f"{list(hints.absent_artifact_types)}. "
+            "Do not suggest further searches or write example paths for those types."
+        )
+    return parts
+
+
+def _build_traverse_content_hints(hints: _TraverseHints) -> list[str]:
+    parts: list[str] = []
+    if hints.inferred_edges:
+        inferred_sources = [str(edge["source"]) for edge in hints.inferred_edges]
+        parts.append(
+            f"Inferred links returned: {inferred_sources}. "
+            "Report every entry in inferred_edges separately as inferred "
+            "with its exact confidence decimal. "
+            "Do not omit inferred links from your answer."
+        )
+    if hints.returned_attributes:
+        parts.append(
+            "Report all returned_attributes alongside relationships and "
+            "standard concepts, even when zero technical artifacts exist."
+        )
+    if hints.unexpanded_domain_entities:
+        parts.append(
+            f"Unexpanded non-seed entities: {list(hints.unexpanded_domain_entities)}. "
+            "Their attributes and UI components are incomplete. "
+            "To inspect them, include those entity IDs in start_node_ids."
+        )
+    return parts
+
+
 def _build_traverse_next_step(
     req: NeighborhoodRequest,
-    missing_seeds: list[str],
-    inferred_edges: list[dict[str, object]],
-    returned_attributes: list[str],
-    excluded_edge_types: list[str],
+    hints: _TraverseHints,
 ) -> str:
-    if missing_seeds:
+    if hints.missing_seeds:
         return (
-            f"Seed node IDs not found in the graph: {missing_seeds}. "
+            f"Seed node IDs not found in the graph: {list(hints.missing_seeds)}. "
             "Never guess node IDs. "
             "Call kg_search_nodes for each missing target to get its exact node ID, "
             "then call kg_traverse_neighborhood with all valid seed IDs."
@@ -433,45 +515,72 @@ def _build_traverse_next_step(
         "If seed_node_ids omits another resolved entity, call kg_traverse_neighborhood "
         "with all resolved entity IDs in start_node_ids, not its summary description."
     ]
-    if excluded_edge_types:
-        parts.append(
-            f"The edge_types filter excluded connected edge types {excluded_edge_types}. "
-            "To map attributes, rules, UI components, or cross-layer links, "
-            "call kg_traverse_neighborhood again and omit edge_types."
-        )
-    if not req.include_deprecated:
-        parts.append(
-            "Deprecated endpoints were excluded because include_deprecated is false. "
-            "Keep this result if the user excluded deprecated endpoints. "
-            "If the user asked which endpoints are deprecated, call "
-            "kg_traverse_neighborhood with include_deprecated set to true."
-        )
-    if inferred_edges:
-        inferred_sources = [str(edge["source"]) for edge in inferred_edges]
-        parts.append(
-            f"Inferred links returned: {inferred_sources}. "
-            "Report every entry in inferred_edges separately as inferred "
-            "with its exact confidence decimal. "
-            "Do not omit inferred links from your answer."
-        )
-    if returned_attributes:
-        parts.append(
-            "Report all returned_attributes alongside relationships and "
-            "standard concepts, even when zero technical artifacts exist."
-        )
-    if _is_unfiltered_traverse(req):
-        parts.append(
-            "All edge types for these seeds are included. "
-            "Do not repeat this call. "
-            "Any artifact type absent from returned_node_types does not exist "
-            "for these seeds."
-        )
+    parts.extend(_build_traverse_filter_hints(req, hints))
+    parts.extend(_build_traverse_content_hints(hints))
     parts.append(
         "Never write example or hypothetical URL paths, endpoints, "
         "schemas, rules, or UI components for absent artifact types."
     )
     parts.append("Otherwise, answer from these results.")
     return " ".join(parts)
+
+
+def _collect_inferred_edges(result: NeighborhoodResult) -> tuple[dict[str, object], ...]:
+    return tuple(
+        {
+            "id": edge.id,
+            "edge_type": edge.edge_type.value,
+            "source": edge.source,
+            "target": edge.target,
+            "confidence": edge.confidence,
+        }
+        for edge in result.edges
+        if edge.verified is False
+    )
+
+
+def _collect_absent_artifact_types(
+    req: NeighborhoodRequest,
+    result: NeighborhoodResult,
+    missing_seeds: tuple[str, ...],
+) -> tuple[str, ...]:
+    if missing_seeds or not _is_unfiltered_traverse(req):
+        return ()
+    returned_types = {node.node_type.value for node in result.nodes}
+    return tuple(atype for atype in _TRACKED_ARTIFACT_TYPES if atype not in returned_types)
+
+
+def _collect_unexpanded_domain_entities(
+    req: NeighborhoodRequest,
+    result: NeighborhoodResult,
+) -> tuple[str, ...]:
+    if req.max_hops < _MULTI_HOP_THRESHOLD:
+        return ()
+    seed_set = set(req.start_node_ids)
+    return tuple(
+        sorted(
+            node.id
+            for node in result.nodes
+            if node.node_type is NodeType.DOMAIN_ENTITY and node.id not in seed_set
+        )
+    )
+
+
+def _attach_optional_traverse_fields(
+    payload: dict[str, object],
+    hints: _TraverseHints,
+) -> None:
+    optional_fields: tuple[tuple[str, Sequence[object]], ...] = (
+        ("missing_seed_node_ids", hints.missing_seeds),
+        ("inferred_edges", hints.inferred_edges),
+        ("returned_attributes", hints.returned_attributes),
+        ("excluded_edge_types", hints.excluded_edge_types),
+        ("absent_artifact_types", hints.absent_artifact_types),
+        ("unexpanded_domain_entities", hints.unexpanded_domain_entities),
+    )
+    for key, values in optional_fields:
+        if values:
+            payload[key] = list(values)
 
 
 class KnowledgeGraphMcpService:
@@ -854,6 +963,25 @@ class KnowledgeGraphMcpService:
         unfiltered_edge_types = {edge.edge_type.value for edge in unfiltered.edges}
         return sorted(unfiltered_edge_types - returned_edge_types)
 
+    def _compute_traverse_hints(
+        self,
+        req: NeighborhoodRequest,
+        result: NeighborhoodResult,
+    ) -> _TraverseHints:
+        returned_node_ids = {node.id for node in result.nodes}
+        missing_seeds = tuple(sid for sid in req.start_node_ids if sid not in returned_node_ids)
+        returned_attributes = tuple(
+            sorted({node.label for node in result.nodes if node.node_type is NodeType.ATTRIBUTE})
+        )
+        return _TraverseHints(
+            missing_seeds=missing_seeds,
+            inferred_edges=_collect_inferred_edges(result),
+            returned_attributes=returned_attributes,
+            excluded_edge_types=tuple(self._find_excluded_edge_types(req, result)),
+            absent_artifact_types=_collect_absent_artifact_types(req, result, missing_seeds),
+            unexpanded_domain_entities=_collect_unexpanded_domain_entities(req, result),
+        )
+
     def _exec_traverse(
         self,
         args: dict[str, object],
@@ -890,23 +1018,7 @@ class KnowledgeGraphMcpService:
             ),
         )
         result = self.traverse_neighborhood(req)
-        returned_node_ids = {node.id for node in result.nodes}
-        missing_seeds = [sid for sid in req.start_node_ids if sid not in returned_node_ids]
-        inferred_edges: list[dict[str, object]] = [
-            {
-                "id": edge.id,
-                "edge_type": edge.edge_type.value,
-                "source": edge.source,
-                "target": edge.target,
-                "confidence": edge.confidence,
-            }
-            for edge in result.edges
-            if edge.verified is False
-        ]
-        returned_attributes = sorted(
-            {node.label for node in result.nodes if node.node_type is NodeType.ATTRIBUTE}
-        )
-        excluded_edge_types = self._find_excluded_edge_types(req, result)
+        hints = self._compute_traverse_hints(req, result)
         payload: dict[str, object] = {
             "seed_node_ids": list(result.seed_node_ids),
             "nodes": [encode_snapshot_node(node) for node in result.nodes],
@@ -914,22 +1026,9 @@ class KnowledgeGraphMcpService:
             "returned_node_types": sorted({node.node_type.value for node in result.nodes}),
             "truncated": result.truncated,
             "evidence": _encode_evidence(result.evidence),
-            "next_step": _build_traverse_next_step(
-                req,
-                missing_seeds,
-                inferred_edges,
-                returned_attributes,
-                excluded_edge_types,
-            ),
+            "next_step": _build_traverse_next_step(req, hints),
         }
-        if missing_seeds:
-            payload["missing_seed_node_ids"] = missing_seeds
-        if inferred_edges:
-            payload["inferred_edges"] = inferred_edges
-        if returned_attributes:
-            payload["returned_attributes"] = returned_attributes
-        if excluded_edge_types:
-            payload["excluded_edge_types"] = excluded_edge_types
+        _attach_optional_traverse_fields(payload, hints)
         return payload, result.evidence
 
 
