@@ -102,7 +102,12 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     doc = repo.load_skill("domain-explorer")
     assert doc is not None
     assert "references/checklist.md" in doc.available_resources
+    assert "unlock the knowledge graph tools" in doc.instructions
     assert "Skip `kg_get_overview`" in doc.instructions
+    assert "instead of `kg_get_node`" in doc.instructions
+    assert "PRD" not in doc.instructions
+    assert "description says unmapped" in doc.instructions
+    assert 'Keep `direction` set to `"both"`' in doc.instructions
     assert "service outage" in doc.instructions
     assert "Batch multiple seed IDs" in doc.instructions
 
