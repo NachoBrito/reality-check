@@ -134,9 +134,8 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                 "context": {
                     "type": "string",
                     "description": (
-                        "Pass an exact uppercase source tag only if the user prompt "
-                        "writes it verbatim. "
-                        "Omit context otherwise. "
+                        "Omit context unless the prompt writes an exact uppercase "
+                        "source tag verbatim. "
                         "Never pass generic words such as business, glossary, or entity."
                     ),
                 },
@@ -231,8 +230,9 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                     "type": "boolean",
                     "default": True,
                     "description": (
-                        "Set to false only if the user excludes deprecated endpoints. "
-                        "Keep true otherwise."
+                        "Keep true when the user asks which endpoints are deprecated "
+                        "or inspects all endpoints. "
+                        "Set to false only if the user excludes deprecated endpoints."
                     ),
                 },
             },
@@ -351,6 +351,53 @@ def _require_str(raw: object, field_name: str) -> str:
         msg = f"Field '{field_name}' must be a string."
         raise TypeError(msg)
     return raw
+
+
+def _build_traverse_next_step(
+    req: NeighborhoodRequest,
+    missing_seeds: list[str],
+    inferred_edges: list[dict[str, object]],
+) -> str:
+    if missing_seeds:
+        return (
+            f"Seed node IDs not found in the graph: {missing_seeds}. "
+            "Never guess node IDs. "
+            "Call kg_search_nodes for each missing target to get its exact node ID, "
+            "then call kg_traverse_neighborhood with all valid seed IDs."
+        )
+    parts: list[str] = [
+        "This neighborhood covers only the listed seed_node_ids. "
+        "It never proves an unsearched target from the prompt is absent. "
+        "If any named entity or artifact remains unsearched, call "
+        "kg_search_nodes for it first."
+    ]
+    if not req.include_deprecated:
+        parts.append(
+            "Deprecated endpoints were excluded because include_deprecated is false. "
+            "Keep this result if the user excluded deprecated endpoints. "
+            "If the user asked which endpoints are deprecated, call "
+            "kg_traverse_neighborhood with include_deprecated set to true."
+        )
+    if inferred_edges:
+        parts.append(
+            "Report every entry in inferred_edges separately as inferred "
+            "with its exact confidence decimal."
+        )
+    if (
+        not req.edge_types
+        and req.direction is TraversalDirection.BOTH
+        and req.include_deprecated
+        and not req.verified_only
+    ):
+        parts.append(
+            "All edge types for these seeds are included. "
+            "Do not repeat this call. "
+            "Any artifact type absent from returned_node_types does not exist "
+            "for these seeds. "
+            "Never invent paths, endpoints, schemas, rules, or UI components."
+        )
+    parts.append("Otherwise, answer from these results.")
+    return " ".join(parts)
 
 
 class KnowledgeGraphMcpService:
@@ -666,19 +713,25 @@ class KnowledgeGraphMcpService:
             "evidence": _encode_evidence(result.evidence),
         }
         if result.matches:
+            resolved_ids = sorted({match.entity.node_id for match in result.matches})
             payload["edges_included"] = False
             payload["next_step"] = (
-                "This result omits attributes, standard concepts, rules, endpoints, "
-                "schemas, and UI components. "
-                "If the user asks for any of those, call kg_traverse_neighborhood "
-                "next with all resolved entity IDs in one start_node_ids list. "
-                "Only stop here if the user asks solely for the canonical entity."
+                "This result returns only the canonical entity summary and zero "
+                "standard concepts (such as Schema.org), attributes, rules, "
+                "endpoints, schemas, or UI components. "
+                "If the user asked for any of those, do not answer yet and call "
+                f"kg_traverse_neighborhood now with start_node_ids including "
+                f"{resolved_ids} (plus all resolved entity IDs from any other "
+                "alias calls). "
+                "Only stop here if the user asked solely for the canonical entity."
             )
         elif normalized_context is not None:
             payload["next_step"] = (
-                "No alias matched that context filter. "
-                "Retry kg_resolve_alias now without context, or use the exact "
-                "uppercase tag written in the prompt. "
+                f"No alias matched context filter '{normalized_context}'. "
+                f"Do not repeat context '{normalized_context}'. "
+                f"Call kg_resolve_alias now with only term '{raw_term.strip()}' "
+                "and without context, or use an exact uppercase tag written in "
+                "the prompt. "
                 "If that returns zero matches, call kg_search_nodes with the term."
             )
         else:
@@ -746,23 +799,33 @@ class KnowledgeGraphMcpService:
             ),
         )
         result = self.traverse_neighborhood(req)
-        return (
+        returned_node_ids = {node.id for node in result.nodes}
+        missing_seeds = [sid for sid in req.start_node_ids if sid not in returned_node_ids]
+        inferred_edges: list[dict[str, object]] = [
             {
-                "seed_node_ids": list(result.seed_node_ids),
-                "nodes": [encode_snapshot_node(node) for node in result.nodes],
-                "edges": [encode_snapshot_edge(edge) for edge in result.edges],
-                "truncated": result.truncated,
-                "evidence": _encode_evidence(result.evidence),
-                "next_step": (
-                    "This neighborhood covers only the listed seed_node_ids. "
-                    "It never proves an unsearched target from the prompt is absent. "
-                    "If any named entity or artifact remains unsearched, call "
-                    "kg_search_nodes for it first. "
-                    "Otherwise, answer from these results."
-                ),
-            },
-            result.evidence,
-        )
+                "id": edge.id,
+                "edge_type": edge.edge_type.value,
+                "source": edge.source,
+                "target": edge.target,
+                "confidence": edge.confidence,
+            }
+            for edge in result.edges
+            if edge.verified is False
+        ]
+        payload: dict[str, object] = {
+            "seed_node_ids": list(result.seed_node_ids),
+            "nodes": [encode_snapshot_node(node) for node in result.nodes],
+            "edges": [encode_snapshot_edge(edge) for edge in result.edges],
+            "returned_node_types": sorted({node.node_type.value for node in result.nodes}),
+            "truncated": result.truncated,
+            "evidence": _encode_evidence(result.evidence),
+            "next_step": _build_traverse_next_step(req, missing_seeds, inferred_edges),
+        }
+        if missing_seeds:
+            payload["missing_seed_node_ids"] = missing_seeds
+        if inferred_edges:
+            payload["inferred_edges"] = inferred_edges
+        return payload, result.evidence
 
 
 class InProcessKnowledgeGraphMcpClient:

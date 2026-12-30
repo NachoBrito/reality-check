@@ -384,7 +384,7 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert "PRD" not in context_desc
     assert "exact uppercase source tag" in context_desc
     assert "verbatim" in context_desc
-    assert "Omit context otherwise." in context_desc
+    assert "Omit context unless" in context_desc
     assert "Never pass generic words such as business, glossary, or entity." in context_desc
 
     node_tool = tools[TOOL_GET_NODE]
@@ -411,6 +411,7 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert "Set to true only if the user excludes inferred links." in verified_desc
     assert "comparing verified and inferred links" in verified_desc
     deprecated_desc = traverse_props["include_deprecated"]["description"]
+    assert "Keep true when the user asks which endpoints are deprecated" in deprecated_desc
     assert "Set to false only if the user excludes deprecated endpoints." in deprecated_desc
 
 
@@ -454,6 +455,9 @@ def test_search_alias_and_traverse_results_emit_scoped_next_step_hints() -> None
     hit_alias_payload = json.loads(hit_alias.content_text)
     assert hit_alias_payload["edges_included"] is False
     assert "standard concepts" in hit_alias_payload["next_step"]
+    assert "Schema.org" in hit_alias_payload["next_step"]
+    assert "do not answer yet" in hit_alias_payload["next_step"]
+    assert "domain_entity:Cart" in hit_alias_payload["next_step"]
     assert "kg_traverse_neighborhood" in hit_alias_payload["next_step"]
     assert "stop here" in hit_alias_payload["next_step"]
     assert "all resolved entity IDs" in hit_alias_payload["next_step"]
@@ -497,6 +501,10 @@ def test_search_alias_and_traverse_results_emit_scoped_next_step_hints() -> None
     assert "kg_search_nodes" in alias_no_ctx_payload["next_step"]
     assert "before you report it as absent" in alias_no_ctx_payload["next_step"]
 
+
+def test_traverse_emits_inferred_missing_seeds_and_deprecated_guidance() -> None:
+    service = KnowledgeGraphMcpService(repository=_build_populated_repo())
+
     traverse_res = service.call_tool(
         TOOL_TRAVERSE_NEIGHBORHOOD,
         json.dumps({"start_node_ids": ["domain_entity:Cart"]}),
@@ -504,7 +512,34 @@ def test_search_alias_and_traverse_results_emit_scoped_next_step_hints() -> None
     )
     assert not traverse_res.is_error
     traverse_payload = json.loads(traverse_res.content_text)
+    assert "DomainEntity" in traverse_payload["returned_node_types"]
+    assert len(traverse_payload["inferred_edges"]) == 1
+    assert traverse_payload["inferred_edges"][0]["confidence"] == 0.62
     assert "only the listed seed_node_ids" in traverse_payload["next_step"]
     assert "never proves an unsearched target" in traverse_payload["next_step"]
     assert "call kg_search_nodes for it first" in traverse_payload["next_step"]
+    assert "inferred_edges" in traverse_payload["next_step"]
+    assert "Do not repeat this call." in traverse_payload["next_step"]
     assert "Otherwise, answer from these results." in traverse_payload["next_step"]
+
+    missing_seed_res = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps({"start_node_ids": ["domain_entity:Cart", "UIComponent:Missing"]}),
+        call_id="t-missing-seed",
+    )
+    assert not missing_seed_res.is_error
+    missing_payload = json.loads(missing_seed_res.content_text)
+    assert missing_payload["missing_seed_node_ids"] == ["UIComponent:Missing"]
+    assert "Never guess node IDs." in missing_payload["next_step"]
+    assert "kg_search_nodes" in missing_payload["next_step"]
+
+    no_dep_res = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps({"start_node_ids": ["domain_entity:Cart"], "include_deprecated": False}),
+        call_id="t-no-dep",
+    )
+    assert not no_dep_res.is_error
+    no_dep_payload = json.loads(no_dep_res.content_text)
+    assert "inferred_edges" not in no_dep_payload
+    assert "include_deprecated is false" in no_dep_payload["next_step"]
+    assert "include_deprecated set to true" in no_dep_payload["next_step"]
