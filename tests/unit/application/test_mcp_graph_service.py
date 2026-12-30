@@ -25,7 +25,7 @@ from reality_check.domain.mcp import (
     NeighborhoodRequest,
     NodeDetailRequest,
 )
-from reality_check.domain.nodes import DomainEntity, Endpoint, TermAlias
+from reality_check.domain.nodes import Attribute, DomainEntity, Endpoint, TermAlias
 from tests.unit.application.fakes import FakeEmbeddingProvider, InMemoryKnowledgeGraphRepository
 
 
@@ -381,10 +381,10 @@ def test_list_tools_publishes_strict_enums_and_parameter_descriptions() -> None:
     assert "kg_search_nodes" in alias_tool.description
     alias_schema = json.loads(alias_tool.input_schema_json)
     context_desc = alias_schema["properties"]["context"]["description"]
-    assert "PRD" not in context_desc
-    assert "exact uppercase source tag" in context_desc
-    assert "verbatim" in context_desc
-    assert "Omit context unless" in context_desc
+    assert context_desc.startswith(
+        "If the prompt writes an uppercase acronym tag verbatim, for example PRD, ERP, or CRM,"
+    )
+    assert "Otherwise, omit context." in context_desc
     assert "Never pass generic words such as business, glossary, or entity." in context_desc
 
     node_tool = tools[TOOL_GET_NODE]
@@ -454,8 +454,10 @@ def test_search_alias_and_traverse_results_emit_scoped_next_step_hints() -> None
     assert not hit_alias.is_error
     hit_alias_payload = json.loads(hit_alias.content_text)
     assert hit_alias_payload["edges_included"] is False
+    assert "context_filter_unmatched" not in hit_alias_payload
     assert "standard concepts" in hit_alias_payload["next_step"]
     assert "Schema.org" in hit_alias_payload["next_step"]
+    assert "confidence decimal" in hit_alias_payload["next_step"]
     assert "do not answer yet" in hit_alias_payload["next_step"]
     assert "domain_entity:Cart" in hit_alias_payload["next_step"]
     assert "kg_traverse_neighborhood" in hit_alias_payload["next_step"]
@@ -475,19 +477,42 @@ def test_search_alias_and_traverse_results_emit_scoped_next_step_hints() -> None
     assert "never proves another unsearched target" in search_payload["next_step"]
     assert "call kg_search_nodes for each one" in search_payload["next_step"]
 
-    empty_alias_with_context = service.call_tool(
+
+def test_resolve_alias_unmatched_context_fallback_and_empty_hints() -> None:
+    service = KnowledgeGraphMcpService(repository=_build_populated_repo())
+
+    # Typed application contract stays strict while MCP tool falls back on unmatched context.
+    strict_res = service.resolve_alias(AliasResolveRequest(term="basket", context="glossary"))
+    assert strict_res.matches == ()
+
+    fallback_alias = service.call_tool(
         TOOL_RESOLVE_ALIAS,
         json.dumps({"term": "basket", "context": "glossary"}),
+        call_id="a-fallback-ctx",
+    )
+    assert not fallback_alias.is_error
+    fallback_payload = json.loads(fallback_alias.content_text)
+    assert len(fallback_payload["matches"]) == 1
+    assert fallback_payload["matches"][0]["entity"]["id"] == "domain_entity:Cart"
+    assert fallback_payload["matches"][0]["confidence"] == 0.95
+    assert fallback_payload["context_filter_unmatched"] == "glossary"
+    assert fallback_payload["edges_included"] is False
+    assert "confidence decimal" in fallback_payload["next_step"]
+    assert "kg_traverse_neighborhood" in fallback_payload["next_step"]
+
+    empty_alias_with_context = service.call_tool(
+        TOOL_RESOLVE_ALIAS,
+        json.dumps({"term": "unknown_term", "context": "glossary"}),
         call_id="a-empty-ctx",
     )
     assert not empty_alias_with_context.is_error
     alias_ctx_payload = json.loads(empty_alias_with_context.content_text)
     assert alias_ctx_payload["matches"] == []
+    assert "context_filter_unmatched" not in alias_ctx_payload
     assert "edges_included" not in alias_ctx_payload
-    assert "context filter" in alias_ctx_payload["next_step"]
-    assert "exact uppercase tag" in alias_ctx_payload["next_step"]
-    assert "without context" in alias_ctx_payload["next_step"]
+    assert "did not already search this term in this turn" in alias_ctx_payload["next_step"]
     assert "kg_search_nodes" in alias_ctx_payload["next_step"]
+    assert "Do not repeat a search" in alias_ctx_payload["next_step"]
 
     empty_alias_no_context = service.call_tool(
         TOOL_RESOLVE_ALIAS,
@@ -497,9 +522,12 @@ def test_search_alias_and_traverse_results_emit_scoped_next_step_hints() -> None
     assert not empty_alias_no_context.is_error
     alias_no_ctx_payload = json.loads(empty_alias_no_context.content_text)
     assert alias_no_ctx_payload["matches"] == []
+    assert "context_filter_unmatched" not in alias_no_ctx_payload
     assert "edges_included" not in alias_no_ctx_payload
+    assert "did not already search this term in this turn" in alias_no_ctx_payload["next_step"]
     assert "kg_search_nodes" in alias_no_ctx_payload["next_step"]
     assert "before you report it as absent" in alias_no_ctx_payload["next_step"]
+    assert "Do not repeat a search" in alias_no_ctx_payload["next_step"]
 
 
 def test_traverse_emits_inferred_missing_seeds_and_deprecated_guidance() -> None:
@@ -541,5 +569,57 @@ def test_traverse_emits_inferred_missing_seeds_and_deprecated_guidance() -> None
     assert not no_dep_res.is_error
     no_dep_payload = json.loads(no_dep_res.content_text)
     assert "inferred_edges" not in no_dep_payload
+    assert "returned_attributes" not in no_dep_payload
     assert "include_deprecated is false" in no_dep_payload["next_step"]
     assert "include_deprecated set to true" in no_dep_payload["next_step"]
+
+
+def test_traverse_surfaces_returned_attributes_for_domain_only_entity() -> None:
+    repo = InMemoryKnowledgeGraphRepository()
+    payment = DomainEntity(
+        node_id="entity:Payment",
+        entity_id="Payment",
+        canonical_name="Payment",
+        bounded_context="billing",
+        description="Settlement record for an order",
+    )
+    attr_id = Attribute(
+        node_id="attr:Payment:payment_id",
+        attribute_id="payment_id",
+        entity_canonical_name="Payment",
+        name="payment_id",
+        data_type="string",
+        required=True,
+        description="Unique payment identifier",
+    )
+    attr_amount = Attribute(
+        node_id="attr:Payment:amount_cents",
+        attribute_id="amount_cents",
+        entity_canonical_name="Payment",
+        name="amount_cents",
+        data_type="integer",
+        required=True,
+        description="Payment amount in minor units",
+    )
+    for node in (payment, attr_id, attr_amount):
+        repo.nodes[node.node_id] = node
+    for attr in (attr_id, attr_amount):
+        edge = GraphEdge(
+            edge_id=f"edge:has_attribute:{payment.node_id}->{attr.node_id}",
+            edge_type=EdgeType.HAS_ATTRIBUTE,
+            source_id=payment.node_id,
+            target_id=attr.node_id,
+        )
+        repo.edges[edge.edge_id] = edge
+
+    service = KnowledgeGraphMcpService(repository=repo)
+    res = service.call_tool(
+        TOOL_TRAVERSE_NEIGHBORHOOD,
+        json.dumps({"start_node_ids": ["entity:Payment"]}),
+        call_id="t-payment",
+    )
+    assert not res.is_error
+    payload = json.loads(res.content_text)
+    assert payload["returned_attributes"] == ["Payment.amount_cents", "Payment.payment_id"]
+    assert "Report all returned_attributes alongside relationships" in payload["next_step"]
+    assert "zero technical artifacts exist" in payload["next_step"]

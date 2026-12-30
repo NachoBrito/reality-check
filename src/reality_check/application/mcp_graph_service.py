@@ -134,8 +134,9 @@ _TOOL_SCHEMAS: tuple[tuple[str, str, dict[str, object]], ...] = (
                 "context": {
                     "type": "string",
                     "description": (
-                        "Omit context unless the prompt writes an exact uppercase "
-                        "source tag verbatim. "
+                        "If the prompt writes an uppercase acronym tag verbatim, "
+                        "for example PRD, ERP, or CRM, pass that exact tag. "
+                        "Otherwise, omit context. "
                         "Never pass generic words such as business, glossary, or entity."
                     ),
                 },
@@ -353,10 +354,24 @@ def _require_str(raw: object, field_name: str) -> str:
     return raw
 
 
+def _build_resolve_alias_match_next_step(resolved_ids: list[str]) -> str:
+    return (
+        "This result returns only the canonical entity summary and zero "
+        "standard concepts, such as Schema.org, attributes, rules, "
+        "endpoints, schemas, or UI components. "
+        "Report the exact confidence decimal for every alias match in your final answer. "
+        "If the user asked for any related concepts or artifacts, do not answer yet. "
+        f"Call kg_traverse_neighborhood now with start_node_ids including {resolved_ids} "
+        "and all resolved entity IDs from other alias calls. "
+        "If the user asked solely for the canonical entity, stop here."
+    )
+
+
 def _build_traverse_next_step(
     req: NeighborhoodRequest,
     missing_seeds: list[str],
     inferred_edges: list[dict[str, object]],
+    returned_attributes: list[str],
 ) -> str:
     if missing_seeds:
         return (
@@ -382,6 +397,11 @@ def _build_traverse_next_step(
         parts.append(
             "Report every entry in inferred_edges separately as inferred "
             "with its exact confidence decimal."
+        )
+    if returned_attributes:
+        parts.append(
+            "Report all returned_attributes alongside relationships and "
+            "standard concepts, even when zero technical artifacts exist."
         )
     if (
         not req.edge_types
@@ -701,6 +721,12 @@ class KnowledgeGraphMcpService:
         normalized_context = raw_context.strip() or None if isinstance(raw_context, str) else None
         req = AliasResolveRequest(term=raw_term, context=normalized_context)
         result = self.resolve_alias(req)
+        unmatched_context: str | None = None
+        if not result.matches and normalized_context is not None:
+            fallback = self.resolve_alias(AliasResolveRequest(term=raw_term, context=None))
+            if fallback.matches:
+                result = fallback
+                unmatched_context = normalized_context
         payload: dict[str, object] = {
             "matches": [
                 {
@@ -712,32 +738,18 @@ class KnowledgeGraphMcpService:
             ],
             "evidence": _encode_evidence(result.evidence),
         }
+        if unmatched_context is not None:
+            payload["context_filter_unmatched"] = unmatched_context
         if result.matches:
             resolved_ids = sorted({match.entity.node_id for match in result.matches})
             payload["edges_included"] = False
-            payload["next_step"] = (
-                "This result returns only the canonical entity summary and zero "
-                "standard concepts (such as Schema.org), attributes, rules, "
-                "endpoints, schemas, or UI components. "
-                "If the user asked for any of those, do not answer yet and call "
-                f"kg_traverse_neighborhood now with start_node_ids including "
-                f"{resolved_ids} (plus all resolved entity IDs from any other "
-                "alias calls). "
-                "Only stop here if the user asked solely for the canonical entity."
-            )
-        elif normalized_context is not None:
-            payload["next_step"] = (
-                f"No alias matched context filter '{normalized_context}'. "
-                f"Do not repeat context '{normalized_context}'. "
-                f"Call kg_resolve_alias now with only term '{raw_term.strip()}' "
-                "and without context, or use an exact uppercase tag written in "
-                "the prompt. "
-                "If that returns zero matches, call kg_search_nodes with the term."
-            )
+            payload["next_step"] = _build_resolve_alias_match_next_step(resolved_ids)
         else:
             payload["next_step"] = (
-                "No alias matched this term. "
-                "Call kg_search_nodes with this term before you report it as absent."
+                "Zero aliases matched this term. "
+                "If you did not already search this term in this turn, call "
+                "kg_search_nodes before you report it as absent. "
+                "Do not repeat a search that already ran in this turn."
             )
         return payload, result.evidence
 
@@ -812,6 +824,9 @@ class KnowledgeGraphMcpService:
             for edge in result.edges
             if edge.verified is False
         ]
+        returned_attributes = sorted(
+            {node.label for node in result.nodes if node.node_type is NodeType.ATTRIBUTE}
+        )
         payload: dict[str, object] = {
             "seed_node_ids": list(result.seed_node_ids),
             "nodes": [encode_snapshot_node(node) for node in result.nodes],
@@ -819,12 +834,19 @@ class KnowledgeGraphMcpService:
             "returned_node_types": sorted({node.node_type.value for node in result.nodes}),
             "truncated": result.truncated,
             "evidence": _encode_evidence(result.evidence),
-            "next_step": _build_traverse_next_step(req, missing_seeds, inferred_edges),
+            "next_step": _build_traverse_next_step(
+                req,
+                missing_seeds,
+                inferred_edges,
+                returned_attributes,
+            ),
         }
         if missing_seeds:
             payload["missing_seed_node_ids"] = missing_seeds
         if inferred_edges:
             payload["inferred_edges"] = inferred_edges
+        if returned_attributes:
+            payload["returned_attributes"] = returned_attributes
         return payload, result.evidence
 
 
