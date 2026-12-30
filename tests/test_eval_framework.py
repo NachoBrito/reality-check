@@ -32,15 +32,17 @@ from evals.harness import (
     DEFAULT_LLM_TIMEOUT_SECONDS,
     DEFAULT_TURN_TIMEOUT_SECONDS,
     DOMAIN_TOOLS,
+    MAX_TRAJECTORY_TOOL_CONTENT_CHARS,
     RealityCheckAgentAdapter,
     create_agent_for_eval,
     load_flow_cases,
     normalize_llm_base_url,
     run_flow_case,
+    to_openai_domain_trajectory,
 )
 
 from reality_check.application.ports import ChatModelTurnResult, McpServerClient
-from reality_check.domain.chat import ChatToolCall
+from reality_check.domain.chat import ChatMessage, ChatRole, ChatToolCall
 from reality_check.infrastructure.local_llm.client import LocalLlmClient
 from tests.unit.application.fakes import FakeAgentChatLlmProvider
 
@@ -435,3 +437,33 @@ async def test_reality_check_adapter_runs_multi_turn_flow_offline() -> None:
     assert len(run_result.fake_client_log) == 1
     outcomes = run_deterministic_evaluators(run_result, case)
     assert all(outcome.passed for outcome in outcomes), [(o.name, o.reason) for o in outcomes]
+
+
+def test_to_openai_domain_trajectory_bounds_large_tool_outputs() -> None:
+    oversized = "x" * (MAX_TRAJECTORY_TOOL_CONTENT_CHARS + 500)
+    messages = [
+        ChatMessage(role=ChatRole.USER, content="Compare entities."),
+        ChatMessage(
+            role=ChatRole.ASSISTANT,
+            content="",
+            tool_calls=(
+                ChatToolCall(
+                    call_id="c1",
+                    tool_name="kg_traverse_neighborhood",
+                    arguments_json='{"start_node_ids": ["entity:Customer", "entity:Product"]}',
+                ),
+            ),
+        ),
+        ChatMessage(
+            role=ChatRole.TOOL,
+            content=oversized,
+            tool_call_id="c1",
+            tool_name="kg_traverse_neighborhood",
+        ),
+        ChatMessage(role=ChatRole.ASSISTANT, content="Short grounded answer."),
+    ]
+    trajectory = to_openai_domain_trajectory(messages, domain_tools=DOMAIN_TOOLS)
+    tool_entry = next(entry for entry in trajectory if entry["role"] == "tool")
+    assert len(tool_entry["content"]) == MAX_TRAJECTORY_TOOL_CONTENT_CHARS
+    assert tool_entry["content"].endswith("...[truncated]")
+    assert trajectory[-1]["content"] == "Short grounded answer."

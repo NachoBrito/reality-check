@@ -38,6 +38,8 @@ DEFAULT_LLM_MODEL = "default"
 DEFAULT_LLM_TIMEOUT_SECONDS = 300.0
 DEFAULT_TURN_TIMEOUT_SECONDS = 900.0
 EVAL_MAX_HISTORY_MESSAGES = 100
+MAX_TRAJECTORY_TOOL_CONTENT_CHARS = 1_200
+_TRAJECTORY_TRUNCATION_SUFFIX = "...[truncated]"
 
 
 def normalize_llm_base_url(base_url: str) -> str:
@@ -97,6 +99,15 @@ def extract_domain_tool_calls(
     return calls
 
 
+def _bound_trajectory_tool_content(content: str) -> str:
+    """Keep trajectory tool payloads compact so judge prompts fit local context limits."""
+    trimmed = content.strip()
+    if len(trimmed) <= MAX_TRAJECTORY_TOOL_CONTENT_CHARS:
+        return trimmed
+    cutoff = MAX_TRAJECTORY_TOOL_CONTENT_CHARS - len(_TRAJECTORY_TRUNCATION_SUFFIX)
+    return f"{trimmed[:cutoff]}{_TRAJECTORY_TRUNCATION_SUFFIX}"
+
+
 def to_openai_domain_trajectory(
     messages: list[ChatMessage],
     *,
@@ -138,7 +149,9 @@ def to_openai_domain_trajectory(
             msg.tool_name in domain_tools
             or (msg.tool_call_id is not None and msg.tool_call_id in domain_call_ids)
         ):
-            trajectory.append({"role": "tool", "content": msg.content.strip()})
+            trajectory.append(
+                {"role": "tool", "content": _bound_trajectory_tool_content(msg.content)}
+            )
 
     return trajectory
 
