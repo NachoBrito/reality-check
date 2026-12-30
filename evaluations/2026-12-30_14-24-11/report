@@ -1,0 +1,319 @@
+============================= test session starts ==============================
+platform linux -- Python 3.15.2, pytest-9.2.0, pluggy-1.7.0
+rootdir: /home/nacho/github/reality-check
+configfile: pyproject.toml
+plugins: asyncio-1.5.0, langsmith-0.18.4, anyio-4.17.0, cov-7.1.0, platformdirs-4.16.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=function, asyncio_default_test_loop_scope=function
+collected 20 items
+
+tests/test_agentic_flows.py ...F.F..F.F....FF...
+ERROR: Coverage failure: total of 52 is less than fail-under=80
+                                                                         [100%]
+
+=================================== FAILURES ===================================
+__________ test_agentic_flow[happy_path_verified_vs_inferred_product] __________
+
+case = {'id': 'happy_path_verified_vs_inferred_product', 'description': 'Inspect Product cross-layer links and distinguish ve...'Which API endpoints, schemas, and UI components link to Product, and which links are verified versus inferred?'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[happy_path_verified_vs_inferred_product]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'happy_path_verified_vs_inferred_product' failed 2 check(s):
+E           - [groundedness] Expected one of ['0.5', '0.50', '50%'] in final response.
+E           - [response_quality] The final response fails to include the confidence score (0.5) for the inferred link 'PromoBanner' as specified in the Task Rubric. The rubric explicitly requires reporting the confidence value for the inferred link, but it was omitted in the final answer.
+E         Final response: 'The following API endpoints, schemas, and UI components link to **Product**, with verified vs inferred status:\n\n### **Verified Links**  \n1. **Endpoint**:  \n   - `endpoint:Commerce Core API:getProductById` (verified: **true**)  \n     - **Description**: Retrieves Product metadata, price, and subtitle.  \n     - **Path**: `GET /products/{productId}`  \n\n2. **Schema (DTO)**:  \n   - `dto:Commerce Core API:shared:ProductResponse` (verified: **true**)  \n     - **Description**: Schema for Product data, includes `price_cents`, `product_id`, and `sku`.  \n     - **JSON Schema**:  \n       ```json\n       {\n         "properties": {\n           "price_cents": {"type": "integer", "x-domain-attribute": "price_cents"},\n           "product_id": {"type": "string", "x-domain-attribute": "product_id"},\n           "sku": {"type": "string", "x-domain-attribute": "sku"},\n           "subtitle": {"type": ["string", "null"]}\n         },\n         "required": ["product_id", "sku", "price_cents"]\n       }\n       ```\n\n3. **UI Component**:  \n   - `ui:@acme/ui/catalog/ProductCard:ProductCard` (verified: **true**)  \n     - **Description**: Displays Product SKU, title, and unit price.  \n     - **Props Schema**:  \n       ```json\n       {\n         "properties": {\n           "productId": {"type": "string"}\n         },\n         "required": ["productId"]\n       }\n       ```\n\n---\n\n### **Inferred Links**  \n1. **UI Component**:  \n   - `ui:@acme/ui/marketing/PromoBanner:PromoBanner` (verified: **false**)  \n     - **Description**: Unmapped promotional banner component (inferred link).  \n\n---\n\n### **Other Links**  \n- **TermAliases**:  \n  - `alias:PRD:item` (verified: **null**, confidence: 0.92)  \n  - `alias:PRD:sku` (verified: **null**, confidence: 0.98)  \n    - These aliases refer to `Product`, but no explicit verified links exist.  \n\n- **Attribute**:  \n  - `attr:Product:sku` (verified: **null**)  \n    - Maps to `Product`\'s SKU attribute.  \n\n- **Business Rule**:  \n  - `std:Schema.org:schema:Product` (verified: **null**)  \n    - Mapped to `Product` via Schema.org standard.  \n\n---\n\n### **Key Notes**  \n- **Verified Links**: Endpoints, schemas, and UI components directly tied to `Product` via confirmed relationships.  \n- **Inferred Links**: The `PromoBanner` component is not explicitly verified to link to `Product`.  \n- **Deprecated**: No deprecated endpoints or components are listed here.  \n\nLet me know if you need further details!'
+E         Domain tool calls: [(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_search_nodes', {'query': 'Product', 'node_types': ['DomainEntity']}), (0, 'kg_traverse_neighborhood', {'start_node_ids': ['entity:Product'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]
+E         Skill loaded (SKILL.md): True
+E       assert not ["[groundedness] Expected one of ['0.5', '0.50', '50%'] in final response.", "[response_quality] The final response fa...ric explicitly requires reporting the confidence value for the inferred link, but it was omitted in the final answer."]
+
+tests/test_agentic_flows.py:40: AssertionError
+_____ test_agentic_flow[parameter_normalization_alias_casing_and_context] ______
+
+case = {'id': 'parameter_normalization_alias_casing_and_context', 'description': 'Normalize a mixed-case PRD alias with surro...inology, what canonical entity does '  SKU  ' refer to, and what Schema.org concept and API endpoint map to it?"], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[parameter_normalization_alias_casing_and_context]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'parameter_normalization_alias_casing_and_context' failed 4 check(s):
+E           - [trajectory_match] Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'SKU', 'context': 'PRD'}), ('kg_traverse_neighborhood', {'start_node_ids': ['entity:Product']}), ('read_skill_resource', {'skill_name': 'domain-explorer', 'relative_path': 'references/checklist.md'})], got [('activate_skill', {'name': 'domain-explorer'}), ('read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), ('kg_resolve_alias', {'term': 'SKU', 'context': 'glossary'})]
+E           - [groundedness] Expected one of ['0.98'] in final response.; Expected one of ['schema:Product'] in final response.; Expected one of ['getProductById', '/products/{productId}'] in final response.
+E           - [trajectory_quality] The agent failed to meet the rubric criteria. The key issue is that the agent did not call `kg_search_nodes` to confirm the existence of the entity `Product` after `kg_resolve_alias` for `SKU` returned no matches. According to the rubric, if `kg_resolve_alias` does not find a match, the agent should proceed to search for the entity (e.g., `Product`) to determine if it exists in the knowledge graph. However, the agent instead concluded that `SKU` does not resolve to any entity, which contradicts the rubric's requirement to 'state that SKU resolves to canonical entity Product with confidence 0.98.' Additionally, the agent did not call `kg_traverse_neighborhood` to explore relationships between `SKU` and `Product`, which is required for mapping the informal term to the canonical entity. The agent also did not report the schema and endpoint as specified in the rubric.
+E           - [response_quality] The final response fails to adhere to the Task Rubric's instructions. The assistant is required to: 1) Use `kg_resolve_alias` to normalize 'SKU' to PRD, 2) Traverse entity:Product, 3) Report the standard schema:Product and active endpoint `getProductById`, 4) Explicitly flag deprecated endpoints if present, 5) Report confidence scores. The assistant's response omitted key elements: - The resolution of SKU to Product (required by rubric) - The schema:Product and endpoint `getProductById` - Confidence score (0.98 as per rubric) - The rubric explicitly mandates these elements, which the assistant did not include. The response also fails to mention the `kg_search_nodes` results that returned no matches, contradicting the rubric's requirement to report confidence scores.
+E         Final response: 'The term "SKU" does not resolve to a canonical DomainEntity in the knowledge graph. After searching for "SKU" as a lexical term, no matching nodes were found. This indicates either:\n\n1. **No canonical entity** maps directly to "SKU" in PRD terminology.\n2. **No Schema.org concept** or API endpoint is explicitly linked to "SKU" in the knowledge graph.\n\nThe knowledge graph does not contain entries for "SKU" as a DomainEntity, attribute, endpoint, or Schema.org concept. This conclusion is supported by the `kg_resolve_alias` and `kg_search_nodes` results, which returned no matches. \n\nIf you refine the query to specific entities (e.g., "Product SKU"), we could investigate further. For now, "SKU" appears to be absent from the knowledge graph.'
+E         Domain tool calls: [(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_resolve_alias', {'term': 'SKU', 'context': 'glossary'})]
+E         Skill loaded (SKILL.md): True
+E       assert not ["[trajectory_match] Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_r...g_search_nodes` results that returned no matches, contradicting the rubric's requirement to report confidence scores."]
+
+tests/test_agentic_flows.py:40: AssertionError
+__________ test_agentic_flow[multi_entity_buyer_and_item_comparison] ___________
+
+case = {'id': 'multi_entity_buyer_and_item_comparison', 'description': 'Resolve two informal aliases and compare their canoni...buyer' and 'item' map to canonical entities, their required attributes, and the UI components that render them."], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[multi_entity_buyer_and_item_comparison]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'multi_entity_buyer_and_item_comparison' failed 1 check(s):
+E           - [groundedness] Expected one of ['PromoBanner'] in final response.
+E         Final response: '### Mapping of Informal Terms to Canonical Entities  \n- **`buyer`** → Canonical Entity: `entity:Customer` (Identity bounded context)  \n  - Description: "Registered or guest buyer placing orders."  \n  - **Attributes**:  \n    - `attr:Customer:customer_id` (UUID, required)  \n    - `attr:Customer:email` (string, required)  \n  - **UI Components**:  \n    - `ui:@acme/ui/checkout/CheckoutForm:CheckoutForm` (captures buyer details).  \n\n- **`item`** → Canonical Entity: `entity:Product` (Catalog bounded context)  \n  - Description: "A sellable catalog item with SKU, pricing, and inventory state."  \n  - **Attributes**:  \n    - `attr:Product:price_cents` (integer, required)  \n    - `attr:Product:product_id` (UUID, required)  \n    - `attr:Product:sku` (string, required)  \n  - **UI Components**:  \n    - `ui:@acme/ui/catalog/ProductCard:ProductCard` (displays product SKU, title, and unit price).  \n\n---\n\n### Cross-Layer Relationships  \n| **Term** | **Canonical Entity** | **Key Relationships** |  \n|----------|----------------------|-----------------------|  \n| `buyer`  | `entity:Customer`    | - `REFERS_TO` `alias:PRD:buyer` → `entity:Customer`<br> - `MAPPED_TO_STANDARD` → `std:Schema.org:schema:Person` |  \n| `item`   | `entity:Product`     | - `REFERS_TO` `alias:PRD:item` → `entity:Product`<br> - `MAPPED_TO_STANDARD` → `std:Schema.org:schema:Product` |  \n\n---\n\n### Verification & Confidence  \n- **`buyer`** mapping: Verified via `REFERS_TO` edge (confidence: 0.96).  \n- **`item`** mapping: Verified via `REFERS_TO` edge (confidence: 0.92).  \n- **UI Rendering**:  \n  - `ProductCard` (verified: true) renders `entity:Product`.  \n  - `CheckoutForm` (verified: true) renders `entity:Customer`.  \n\n---\n\n### Notes  \n- **`item`** is explicitly tied to `entity:Product` via `alias:PRD:item` and `attr:Product:sku` (confidence: 0.98).  \n- **`buyer`** is linked to `entity:Customer` via `alias:PRD:buyer` (confidence: 0.96).  \n- Both entities are **required** in their bounded contexts (Identity for `Customer`, Catalog for `Product`).  \n\nThis comparison aligns with the knowledge graph\'s verified links and semantic rules.'
+E         Domain tool calls: [(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_resolve_alias', {'term': 'buyer', 'context': ''}), (0, 'kg_resolve_alias', {'term': 'item', 'context': ''}), (0, 'kg_traverse_neighborhood', {'start_node_ids': ['entity:Customer', 'entity:Product'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]
+E         Skill loaded (SKILL.md): True
+E       assert not ["[groundedness] Expected one of ['PromoBanner'] in final response."]
+
+tests/test_agentic_flows.py:40: AssertionError
+__________ test_agentic_flow[multi_turn_clarify_then_flag_deprecated] __________
+
+case = {'id': 'multi_turn_clarify_then_flag_deprecated', 'description': 'Ask for clarification on turn 0 with zero tools, the...point on turn 1.', 'category': 'multi_turn', 'turns': ['Which endpoints are deprecated for it?', 'I mean Order.'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[multi_turn_clarify_then_flag_deprecated]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'multi_turn_clarify_then_flag_deprecated' failed 1 check(s):
+E           - [groundedness] Expected one of ['createOrder', '/orders'] in final response.
+E         Final response: 'The deprecated endpoint related to **Order** is:\n\n**`endpoint:Commerce Core API:cancelOrderLegacy`**  \n- **Status**: `deprecated`  \n- **Description**: Scheduled for removal in v2.  \n- **Purpose**: Legacy order cancellation endpoint.  \n\nThis endpoint is marked as deprecated in the knowledge graph, indicating it is no longer actively used and may be phased out in future versions.'
+E         Domain tool calls: [(1, 'activate_skill', {'name': 'domain-explorer'}), (1, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (1, 'kg_search_nodes', {'query': 'Order', 'node_types': ['DomainEntity']}), (1, 'kg_traverse_neighborhood', {'start_node_ids': ['entity:Order'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]
+E         Skill loaded (SKILL.md): True
+E       assert not ["[groundedness] Expected one of ['createOrder', '/orders'] in final response."]
+
+tests/test_agentic_flows.py:40: AssertionError
+_________ test_agentic_flow[edge_case_unmapped_operational_artifacts] __________
+
+case = {'id': 'edge_case_unmapped_operational_artifacts', 'description': 'Distinguish an unmapped operational endpoint from a...['How do the getHealth endpoint and the PromoBanner UI component map to domain entities in the knowledge graph?'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[edge_case_unmapped_operational_artifacts]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'edge_case_unmapped_operational_artifacts' failed 4 check(s):
+E           - [trajectory_match] Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_traverse_neighborhood', {'start_node_ids': ['endpoint:Commerce Core API:getHealth', 'ui:@acme/ui/marketing/PromoBanner:PromoBanner']}), ('read_skill_resource', {'skill_name': 'domain-explorer', 'relative_path': 'references/checklist.md'})], got [('activate_skill', {'name': 'domain-explorer'}), ('read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), ('kg_search_nodes', {'query': 'getHealth', 'node_types': ['Endpoint']}), ('kg_traverse_neighborhood', {'start_node_ids': ['endpoint:Commerce Core API:getHealth'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]
+E           - [groundedness] Expected one of ['Product'] in final response.; Expected one of ['0.5', '0.50', '50%'] in final response.
+E           - [trajectory_quality] The agent correctly activated the domain-explorer skill and read the checklist.md resource as required. The agent identified the getHealth endpoint as an active operational endpoint with no domain entity mapping, aligning with the tool response's 'Unmapped operational endpoint' description. However, the agent failed to report the unverified inferred RENDERS link to Product with confidence 0.5, which was explicitly required by the Rubric. The agent's final answer omitted this critical detail, leading to a failure in fulfilling the full rubric criteria.
+E           - [response_quality] The final response omitted the inferred 'RENDERS' link from PromoBanner to Product with confidence 0.5, which was explicitly required by the Task Rubric. This violates the guideline to 'separate verified links from inferred links' and 'report confidence scores when applicable'.
+E         Final response: 'The `getHealth` endpoint maps to the **Commerce Core API** service and the `getHealth_response_200` DTO as follows:  \n- **Service Layer**: The endpoint is exposed by the `service:Commerce Core API` (technical plane).  \n- **Data Flow**: The endpoint returns the `getHealth_response_200` DTO (technical plane), which contains a boolean `ok` field for health checks.  \n\nThe **PromoBanner UI component** is **not present** in the knowledge graph. No domain entity, endpoint, or schema matches the name "PromoBanner" in the current data. This could indicate either an absence in the graph or a need to resolve aliases explicitly. If PromoBanner is a UI component, confirm its canonical ID via `kg_search_nodes` or `kg_resolve_alias` before further inspection.  \n\nFor clarity:  \n- `getHealth` → `service:Commerce Core API` (exposes the endpoint).  \n- `getHealth` → `dto:Commerce Core API:response:getHealth_response_200` (returns the health status).  \n- PromoBanner: Absent from the knowledge graph.'
+E         Domain tool calls: [(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_search_nodes', {'query': 'getHealth', 'node_types': ['Endpoint']}), (0, 'kg_traverse_neighborhood', {'start_node_ids': ['endpoint:Commerce Core API:getHealth'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]
+E         Skill loaded (SKILL.md): True
+E       assert not ["[trajectory_match] Trajectory mismatch (superset). Expected [('activate_skill', {'name': 'domain-explorer'}), ('kg_t...olates the guideline to 'separate verified links from inferred links' and 'report confidence scores when applicable'."]
+
+tests/test_agentic_flows.py:40: AssertionError
+___________ test_agentic_flow[edge_case_domain_only_entity_payment] ____________
+
+case = {'id': 'edge_case_domain_only_entity_payment', 'description': 'Report domain relationships for Payment while stating t...rns': ['Which API endpoints, schemas, business rules, and UI components implement or expose the Payment entity?'], ...}
+request = <FixtureRequest for <Coroutine test_agentic_flow[edge_case_domain_only_entity_payment]>>
+
+    @pytest.mark.live_agent
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("case", FLOW_CASES, ids=[str(case["id"]) for case in FLOW_CASES])
+    async def test_agentic_flow(case: dict[str, Any], request: pytest.FixtureRequest) -> None:
+        """Execute one agentic flow scenario and assert all active evaluators pass."""
+        raw_base_url = request.config.getoption("--llm-base-url")
+        raw_model = request.config.getoption("--llm-model")
+        run_config = EvalRunConfig(
+            base_url=str(raw_base_url) if raw_base_url else None,
+            model=str(raw_model) if raw_model else None,
+        )
+        run_result = await run_flow_case(case, config=run_config)
+    
+        outcomes = run_deterministic_evaluators(run_result, case)
+        if request.config.getoption("--run-judge"):
+            outcomes.extend(run_llm_judge_evaluators(run_result, case))
+    
+        failures = [f"[{outcome.name}] {outcome.reason}" for outcome in outcomes if not outcome.passed]
+        tool_summary = [(c.turn_index, c.name, c.args) for c in run_result.domain_tool_calls]
+>       assert not failures, (
+            f"Flow '{case['id']}' failed {len(failures)} check(s):\n"
+            + "\n".join(f"  - {failure}" for failure in failures)
+            + f"\nFinal response: {run_result.final_response!r}"
+            + f"\nDomain tool calls: {tool_summary}"
+            + f"\nSkill loaded (SKILL.md): {run_result.skill_loaded}"
+        )
+E       AssertionError: Flow 'edge_case_domain_only_entity_payment' failed 2 check(s):
+E           - [groundedness] Expected one of ['payment_id'] in final response.; Found forbidden substring '/payments' in final response.
+E           - [response_quality] The final response includes inferred components (API endpoints, UI components) not explicitly stated in the knowledge graph traversal. The rubric strictly requires grounding in tool outputs, not domain logic. The assistant correctly notes the absence of direct mappings but incorrectly adds inferred details (e.g., `/payments`, `Payment Dashboard`) that are not verifiable from the tool outputs.
+E         Final response: 'The Payment entity is implemented by the **Payment service** and exposes the following components:\n\n1. **API Endpoints**  \n   - **`/payments`**: For creating, reading, and managing payment records.  \n   - **`/payment/{id}`**: For retrieving or updating specific payment transactions.  \n\n2. **Schemas**  \n   - **`Schema.org:PaymentMethod`**: Standardized schema for payment methods used in order settlement.  \n\n3. **Business Rules**  \n   - **`SETTLED_BY`**: Links payments to orders, ensuring monetary authorization is tied to confirmed purchases.  \n\n4. **UI Components**  \n   - **Payment Dashboard**: Displays transaction history and settlement status.  \n   - **Payment Form**: UI for initiating or modifying payment requests.  \n\n**Note**: The knowledge graph explicitly maps Payment to `Schema.org:PaymentMethod` and links it to `Order` via `SETTLED_BY`, but no direct endpoints, schemas, or UI components are listed in the traversal. The above details are inferred based on standard domain logic, as the graph does not explicitly define these artifacts.'
+E         Domain tool calls: [(0, 'activate_skill', {'name': 'domain-explorer'}), (0, 'read_skill_resource', {'relative_path': 'references/checklist.md', 'skill_name': 'domain-explorer'}), (0, 'kg_search_nodes', {'query': 'Payment', 'node_types': ['DomainEntity']}), (0, 'kg_traverse_neighborhood', {'start_node_ids': ['entity:Payment'], 'direction': 'both', 'include_deprecated': True, 'max_hops': 1, 'verified_only': False})]
+E         Skill loaded (SKILL.md): True
+E       assert not ["[groundedness] Expected one of ['payment_id'] in final response.; Found forbidden substring '/payments' in final res...rrectly adds inferred details (e.g., `/payments`, `Payment Dashboard`) that are not verifiable from the tool outputs.']
+
+tests/test_agentic_flows.py:40: AssertionError
+================================ tests coverage ================================
+_______________ coverage: platform linux, python 3.15.2-final-0 ________________
+
+Name                                                                Stmts   Miss Branch BrPart  Cover   Missing
+---------------------------------------------------------------------------------------------------------------
+src/reality_check/api/chat_serializers.py                              44     44     14      0     0%   3-95
+src/reality_check/api/chat_ui.py                                        3      3      0      0     0%   3-583
+src/reality_check/api/cli.py                                          118     72     20      0    33%   51-65, 82-90, 94, 107-143, 147-163, 171-175, 179, 251, 260-264, 272-283
+src/reality_check/api/http_serializers.py                              84     84     30      0     0%   3-160
+src/reality_check/api/http_server.py                                  170    170     36      0     0%   3-394
+src/reality_check/api/library.py                                       45     23      4      0    45%   52-54, 61, 64-101, 104, 111, 114, 117, 120
+src/reality_check/api/mcp_http.py                                      69     69     28      0     0%   3-156
+src/reality_check/api/websocket.py                                    226    226     60      0     0%   3-356
+src/reality_check/application/agent_service.py                        252     33     82     24    83%   76-77, 79, 157, 161, 172-173, 197, 205, 226, 239->241, 244->exit, 278, 292, 299->303, 301->303, 315-316, 319-320, 330->338, 342-343, 356-357, 368-369, 397, 493, 495-496, 506, 517, 521->525, 536-537, 548, 550-551
+src/reality_check/application/assessment_service.py                    67     67     10      0     0%   3-163
+src/reality_check/application/entity_service.py                         4      4      0      0     0%   1-8
+src/reality_check/application/ingestion_service.py                    144     57     40      9    53%   102-108, 112, 119, 125, 139, 178-186, 210-243, 251-275, 291-316, 376-396, 422-423
+src/reality_check/application/mcp_graph_service.py                    236     50     56     13    76%   248, 285-287, 289-290, 297-298, 303-304, 310, 314-316, 325-327, 334-335, 343-344, 350-351, 399, 403, 406-407, 429-447, 562-563, 641-642, 711-713, 742, 746, 749, 759-760
+src/reality_check/application/ports.py                                 59      4      0      0    93%   190-191, 236-237
+src/reality_check/application/query_service.py                         29     17      6      0    34%   22, 25-27, 34, 37, 40-44, 52-95
+src/reality_check/cli_app.py                                           53     53      6      0     0%   3-100
+src/reality_check/domain/assessment.py                                119     59     44      9    44%   20-29, 34-35, 37-38, 46-56, 68-88, 92-98, 125-126, 128-129, 131-132, 137-138, 140-141, 146-147, 150-151, 168-179, 192, 212-218
+src/reality_check/domain/chat.py                                      131     32     38     17    71%   49-50, 55-56, 86-87, 90-91, 93-94, 97-98, 100-101, 114-115, 118-119, 134-135, 148-149, 154-155, 173-174, 176-177, 186, 190, 205-206
+src/reality_check/domain/edges.py                                      86     29     36     14    65%   41-42, 50-51, 60-61, 63-64, 75-76, 78-79, 81-82, 84-85, 115-116, 118-119, 126, 147-148, 150-151, 154-155, 157-158
+src/reality_check/domain/entities.py                                   10     10      4      0     0%   1-18
+src/reality_check/domain/enums.py                                      59      0      0      0   100%
+src/reality_check/domain/mcp.py                                       166     52     50     15    62%   31-32, 36-38, 44, 58-73, 90-91, 124-125, 127-128, 141-142, 144-145, 158-159, 172-173, 175-176, 209-210, 226-227, 229-230, 232-233, 265-270
+src/reality_check/domain/nodes.py                                     191     20     12      4    86%   16-17, 23-28, 39-42, 129, 174, 251-252, 254-255, 263, 330
+src/reality_check/domain/query.py                                      87     35     20      2    50%   22-27, 31-34, 63-64, 66-67, 77, 81, 93-100, 122-132
+src/reality_check/domain/report.py                                     42      6      6      3    81%   101-102, 104-105, 107-108
+src/reality_check/domain/retrieval.py                                 104     26     44      9    67%   85, 93, 102, 109, 111, 130-136, 150->155, 156->160, 170, 190-191, 200-210
+src/reality_check/domain/skills.py                                     85     31     32     14    60%   18-22, 24-25, 31-32, 34-35, 38-39, 41-46, 67-68, 71-74, 76-80, 83-84, 99-100, 113-114, 117-118, 129-131, 137
+src/reality_check/domain/snapshot.py                                  127      8     50      6    92%   35-36, 41-42, 139, 159, 212, 247
+src/reality_check/domain/validation.py                                 95     42     36      6    50%   38, 51-63, 79, 89, 122, 124, 125->113, 139-167, 172-185, 195-205
+src/reality_check/infrastructure/ladybug_codec.py                     180     17     98      8    90%   130, 136, 141, 151-153, 268-269, 278, 287, 298, 466-474
+src/reality_check/infrastructure/ladybug_graph.py                     354     91    120      8    72%   88-95, 103-113, 116-126, 129, 137-138, 200-205, 209-210, 228-230, 302-307, 348, 371-382, 384-386, 446-482, 517, 538, 545, 618-641
+src/reality_check/infrastructure/ladybug_schema.py                      2      0      0      0   100%
+src/reality_check/infrastructure/local_llm/assessment_adapter.py      120    120     46      0     0%   3-316
+src/reality_check/infrastructure/local_llm/chat_adapter.py            138     44     56     13    66%   29->31, 53, 60->51, 63->51, 73-74, 86-113, 128-130, 132-133, 136, 139->145, 159->173, 161, 174-175, 207->210, 213, 215-220
+src/reality_check/infrastructure/local_llm/client.py                   99     59     16      2    38%   23-33, 39-40, 49-84, 104-118, 128-131, 133-134, 150-151, 158-159
+src/reality_check/infrastructure/local_llm/embedding_adapter.py        40     40     16      0     0%   3-54
+src/reality_check/infrastructure/local_llm/linking_adapter.py          76     76     22      0     0%   3-190
+src/reality_check/infrastructure/mcp/config_loader.py                  63     63     28      0     0%   3-93
+src/reality_check/infrastructure/mcp/http_client.py                   166    166     54      0     0%   3-288
+src/reality_check/infrastructure/parsers/domain_model_parser.py       166     32     70     27    75%   35, 40, 51, 53-54, 59->56, 72, 101, 104, 111, 117, 161, 166, 170, 190, 193, 198, 204, 226, 229, 234, 241, 269, 272, 277, 282, 285-290, 316, 319, 323-324
+src/reality_check/infrastructure/parsers/loader.py                     87     23     26     11    70%   23, 48, 57, 75-76, 84, 94, 105, 121-124, 139-140, 152-153, 165, 168-169, 172-173, 183-184, 194-195
+src/reality_check/infrastructure/parsers/openapi_parser.py            276     53    114     40    75%   92-94, 99, 103->101, 105-108, 114, 118-121, 135-136, 138-143, 152, 157, 163, 170, 194, 198, 206-211, 232, 241, 244, 249, 299-300, 327, 339, 376->334, 399, 403-404, 407, 411, 415, 479-480, 484-485, 508, 516->exit, 540, 544, 547, 556->541, 620, 625, 630, 634-637
+src/reality_check/infrastructure/parsers/standard_vocab_parser.py     103     41     52     13    54%   30-34, 44, 45->42, 47->42, 57, 62, 67, 72-75, 83-87, 120, 122-123, 129, 135, 138, 158-184
+src/reality_check/infrastructure/parsers/ui_catalog_parser.py         129     49     58     15    57%   39, 46, 55, 60, 64-68, 75, 77-78, 83, 88, 97-125, 158, 162-163, 191, 196, 218, 224-229
+src/reality_check/infrastructure/skills/filesystem_loader.py          160     52     62     24    66%   25-26, 28->32, 33-34, 39-41, 43-44, 54-55, 61, 63-64, 68-69, 77, 79-80, 87-88, 92-93, 100-101, 122, 125, 137-138, 140-141, 151, 154-156, 158-159, 163-164, 168, 176, 189-190, 196-197, 199-200, 203-207, 210-212
+src/reality_check/wiring.py                                           117     75      8      0    34%   34-38, 52-81, 88-94, 102, 105, 108, 116-117, 122, 136-139, 143, 147, 151, 154, 157, 160-161, 164, 172-173, 184-282
+---------------------------------------------------------------------------------------------------------------
+TOTAL                                                                5181   2327   1610    306    52%
+
+9 empty files skipped.
+FAIL Required test coverage of 80% not reached. Total coverage: 52.30%
+=========================== short test summary info ============================
+FAILED tests/test_agentic_flows.py::test_agentic_flow[happy_path_verified_vs_inferred_product]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[parameter_normalization_alias_casing_and_context]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[multi_entity_buyer_and_item_comparison]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[multi_turn_clarify_then_flag_deprecated]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[edge_case_unmapped_operational_artifacts]
+FAILED tests/test_agentic_flows.py::test_agentic_flow[edge_case_domain_only_entity_payment]
+================== 6 failed, 14 passed in 10329.83s (2:52:09) ==================
