@@ -107,9 +107,10 @@ def test_bundled_domain_explorer_skill_and_checklist_load_cleanly() -> None:
     assert "instead of `kg_get_node`" in doc.instructions
     assert "exact glossary tag" in doc.instructions
     assert "never pass generic words such as `business`" in doc.instructions
+    assert "Include every resolved entity ID from all alias calls" in doc.instructions
     assert "description says unmapped" in doc.instructions
     assert 'Keep `direction` set to `"both"`' in doc.instructions
-    assert "Always omit `edge_types` for cross-layer queries" in doc.instructions
+    assert "Do not set `edge_types` for entity mapping or cross-layer queries." in doc.instructions
     assert "service outage" in doc.instructions
     assert "Batch multiple seed IDs" in doc.instructions
 

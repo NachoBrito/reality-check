@@ -22,7 +22,8 @@ Follow these rules in order to inspect the knowledge graph accurately and within
    Pass `context`, such as `PRD`, only if the user writes that exact glossary tag in the prompt.
    Omit `context` otherwise and never pass generic words such as `business`.
    If the turn asks only to resolve an alias, do not call `kg_traverse_neighborhood` or `kg_get_node`.
-   If the user also asks for attributes, rules, endpoints, schemas, or UI components, call `kg_traverse_neighborhood` with those entity IDs.
+   If the user also asks for attributes, rules, endpoints, schemas, or UI components, call `kg_traverse_neighborhood` with every resolved entity ID.
+   Include every resolved entity ID from all alias calls in one `start_node_ids` list.
    If `kg_resolve_alias` returns zero matches, call `kg_search_nodes`.
 5. For a named entity or artifact, call `kg_search_nodes` first to get its exact node ID.
    Omit `node_types` unless the user asks for one specific node type.
@@ -31,7 +32,8 @@ Follow these rules in order to inspect the knowledge graph accurately and within
 6. Call `kg_traverse_neighborhood` with exact seed node IDs from `kg_search_nodes` or `kg_resolve_alias`, such as `entity:Order`.
    Batch multiple seed IDs in one `start_node_ids` list.
    Keep `direction` set to `"both"` for cross-layer queries because `WRITES` and other cross-layer edges point into `DomainEntity` nodes.
-   Always omit `edge_types` for cross-layer queries so `APPLIES_TO` rules, attributes, endpoints, schemas, and UI links stay included.
+   Do not set `edge_types` for entity mapping or cross-layer queries.
+   Set `edge_types` only if the user names one exact edge type in ALL CAPS.
    Set `verified_only` to `true` only if the user excludes inferred links.
    Set `include_deprecated` to `false` only if the user excludes deprecated endpoints.
 7. If a knowledge graph tool returns a service outage error, stop immediately without retries.
