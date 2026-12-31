@@ -28,3 +28,7 @@ mutants/
 .idea/
 
 database/
+
+# Evoloop runtime state
+.evoloop/.evolve-lock
+.evoloop/.evolve-state.json
